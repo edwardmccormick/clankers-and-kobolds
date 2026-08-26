@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+:root {
+  --color-bg-primary: #1a1a2e;
+  --color-bg-panel: #16213e;
+  --color-bg-input: #0f3460;
+  --color-text-primary: #e0e0e0;
+  --color-text-muted: #a0a0a0;
+  --color-accent: #e94560;
+  --color-accent-dim: #533483;
+  --color-border: #2a2a4a;
+  --color-narrator: #c8b88a;
+  --color-dm: #7ec8e3;
+  --color-npc: #b8d4a8;
+  --color-dice: #f0c674;
+  --color-rules: #a0a0a0;
+  --color-debug: #666;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
+
+#root {
+  min-height: 100vh;
+}

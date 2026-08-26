@@ -1,0 +1,64 @@
+# Model routing configuration
+# Each use case maps to a primary provider:model, with optional fallbacks.
+# Provider refs: "google:gemini-flash", "anthropic:haiku", "openai:gpt-4o-mini", "ollama:qwen3:8b", "bedrock:amazon.nova-micro-v1:0"
+# A bare provider name (e.g., "google") uses that provider's default model.
+#
+# Omit a use case to route it through the global fallback provider chain.
+# Ollama routes are tried first for cheap tasks when Ollama is detected at startup.
+
+models:
+  intent:
+    primary: google:gemini-2.5-flash
+    fallback: ollama:qwen3:8b
+    second_fallback: anthropic:claude-haiku-4-5-20251001
+    max_cost_usd: 0.0001
+
+  dm_inquiry:
+    primary: google:gemini-2.5-flash
+    fallback: anthropic:claude-haiku-4-5-20251001
+    max_cost_usd: 0.0005
+
+  adjudication:
+    primary: google:gemini-2.5-flash
+    fallback: ollama:qwen3:8b
+    second_fallback: anthropic:claude-haiku-4-5-20251001
+    max_cost_usd: 0.001
+
+  narration:
+    primary: google:gemini-2.5-flash
+    fallback: anthropic:claude-haiku-4-5-20251001
+    max_cost_usd: 0.002
+
+  npc_dialogue:
+    primary: google:gemini-2.5-flash
+    fallback: anthropic:claude-haiku-4-5-20251001
+    max_cost_usd: 0.001
+
+  expansion:
+    primary: deepseek:deepseek-v4-pro
+    fallback: openai:gpt-5.5
+    max_cost_usd: 0.01
+
+  summary:
+    primary: ollama:qwen3:8b
+    fallback: google:gemini-2.5-flash
+    second_fallback: anthropic:claude-haiku-4-5-20251001
+    max_cost_usd: 0.0002
+
+  critic:
+    primary: ollama:qwen3:8b
+    fallback: google:gemini-2.5-flash
+    second_fallback: anthropic:claude-haiku-4-5-20251001
+    max_cost_usd: 0.0005
+
+  adventure_planner:
+    primary: deepseek:deepseek-v4-pro
+    fallback: openai:gpt-5.5
+    second_fallback: google:gemini-2.5-pro-preview-06-05
+    max_cost_usd: 0.05
+
+  adventure_builder:
+    primary: deepseek:deepseek-v4-pro
+    fallback: openai:gpt-5.5
+    second_fallback: anthropic:claude-haiku-4-5-20251001
+    max_cost_usd: 0.02

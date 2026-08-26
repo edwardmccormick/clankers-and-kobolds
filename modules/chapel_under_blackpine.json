@@ -1,0 +1,281 @@
+{
+  "$schema": "referee-loop-module-v1",
+  "slug": "chapel-under-blackpine",
+  "campaign": {
+    "title": "The Chapel Under Blackpine Hill",
+    "preamble": "Rain lashes the slopes of Blackpine Hill as thunder rolls across the valley. At the hilltop, barely visible through the downpour, stands the ruins of a chapel — its steeple broken, its windows dark. The locals say the crypt beneath was sealed decades ago after something was disturbed that should have been left alone. Now the seal is crumbling, and strange sounds carry on the wind at night. Someone posted a notice at the tavern in Millhaven: fifty silver crowns to anyone brave or foolish enough to descend into the crypt and retrieve the Reliquary of Saint Maren before whatever stirs below finds its way out.",
+    "genre": "fantasy",
+    "ruleset": "mvp_fantasy",
+    "strictness": "balanced",
+    "tone": { "grit": 6, "humor": 3, "lethality": 5, "heroism": 7 },
+    "tableConfig": { "violence": "standard", "puzzleDiff": "medium", "failureStyle": "consequential", "npcVerbosity": "natural" }
+  },
+  "characterTemplates": [
+    {
+      "slug": "kael",
+      "name": "Kael Thorn",
+      "backstory": "Kael Thorn grew up in the gutters of Coppervein, a mining town where the only things cheaper than ore were promises. An orphan raised by a fence named Old Mags, he learned to pick locks before he could read and to read people before he could pick locks. When Mags died owing debts to the wrong sort, Kael slipped out of Coppervein with nothing but a short sword, a sharp tongue, and a talent for finding trouble. He's been wandering the hill towns since, taking odd jobs — some honest, most not. He doesn't consider himself a hero, but he has a stubborn streak about people getting a raw deal, and he's never been able to walk past a locked door without wondering what's behind it. The notice about the chapel caught his eye less for the silver and more for the mystery: a sealed crypt, a missing reliquary, and something stirring in the dark. That's the kind of trouble Kael can't resist.",
+      "ancestry": "Human",
+      "className": "Rogue",
+      "level": 3,
+      "hp": { "current": 22, "max": 22 },
+      "armorClass": 15,
+      "attributes": { "strength": 10, "dexterity": 16, "constitution": 12, "intelligence": 14, "wisdom": 11, "charisma": 13 },
+      "skills": { "athletics": 0, "stealth": 5, "perception": 3, "investigation": 4, "persuasion": 2, "deception": 3, "intimidation": 1, "lore": 2 },
+      "equipment": [
+        { "name": "Short sword", "tags": ["weapon", "melee", "finesse"], "equipped": true },
+        { "name": "Dagger", "tags": ["weapon", "melee", "thrown", "finesse"], "equipped": true },
+        { "name": "Leather armor", "tags": ["armor", "light"], "equipped": true },
+        { "name": "Lantern", "tags": ["light", "tool"], "equipped": true },
+        { "name": "Thieves' tools", "tags": ["tool", "lockpicking"], "equipped": false },
+        { "name": "Rope (50 ft)", "tags": ["utility"], "equipped": false },
+        { "name": "Healing potion", "tags": ["consumable", "healing"], "equipped": false }
+      ],
+      "startingScene": "chapel",
+      "startingZone": ""
+    }
+  ],
+  "scenes": [
+    {
+      "slug": "chapel",
+      "title": "Ruined Chapel",
+      "summary": "A crumbling stone chapel atop Blackpine Hill, its roof partially collapsed. Rain pours through gaps in the timber. The nave is cluttered with broken pews and fallen beams.",
+      "sensory": {
+        "sight": ["Broken stained-glass fragments glitter on the wet floor", "A cracked stone altar beneath a collapsed window", "Rain drips steadily from holes in the roof"],
+        "sound": ["Rain drumming on stone", "Wind whistling through broken windows", "Occasional creak of stressed timber"],
+        "smell": ["Wet stone and old wood", "Faint incense from decades past", "Something animal from below"],
+        "atmosphere": ["Melancholy", "Sheltered but not safe", "Echoes of former sanctity"]
+      },
+      "exits": [
+        { "direction": "Down", "targetScene": "crypt_stairs", "description": "Narrow stone stairs descending into darkness behind the altar", "locked": false },
+        { "direction": "West", "targetScene": "", "description": "Chapel doors leading outside into the storm", "locked": false }
+      ],
+      "clocks": [
+        { "slug": "crypt_thing", "name": "Crypt Thing Awakens", "current": 0, "max": 6, "visible": false, "triggerDescription": "When the clock fills, the crypt thing stirs and begins hunting intruders" }
+      ],
+      "hiddenFacts": [
+        { "slug": "halven_brother", "content": "Sister Halven's brother disappeared in the crypt three weeks ago. She has not told anyone.", "revealCondition": "Player succeeds on Insight DC 14 while speaking with Halven about the crypt, or finds the brother's journal in the Bone Hall", "revealed": false },
+        { "slug": "reliquary_prayer", "content": "The reliquary can only be opened by reciting the Prayer of Saint Maren. Sister Halven knows it but is too afraid to descend.", "revealCondition": "Player earns Halven's trust (disposition friendly or loyal) and asks about the reliquary or the saint", "revealed": false }
+      ],
+      "visibleFacts": [
+        "This chapel was dedicated to Saint Maren, patron of the lost",
+        "The crypt below was sealed decades ago",
+        "Two armed strangers arrived shortly before you"
+      ],
+      "zones": [
+        { "slug": "pews", "name": "Among the Pews", "description": "Partial cover behind broken pews. Cluttered ground limits movement.", "adjacentZones": ["altar", "entrance"], "tags": ["cover", "cluttered"] },
+        { "slug": "altar", "name": "Behind the Altar", "description": "Heavy stone altar provides solid cover from ranged attacks.", "adjacentZones": ["pews"], "tags": ["cover", "elevated"] },
+        { "slug": "entrance", "name": "Near the Doors", "description": "Open ground near the main entrance. Exposed but easy to retreat from.", "adjacentZones": ["pews"], "tags": ["exposed"] }
+      ],
+      "entities": [
+        {
+          "slug": "halven",
+          "name": "Sister Halven",
+          "kind": "npc",
+          "description": "A middle-aged priestess in rain-soaked robes, her hands trembling. She carries a tarnished holy symbol.",
+          "disposition": "afraid",
+          "zone": "",
+          "visible": true,
+          "knownToPlayer": true,
+          "dialogueStyle": "Formal but shaken. Short sentences when afraid, longer when she trusts you. References scripture and saints.",
+          "goals": ["Protect the chapel and its secrets", "Find out what happened below", "Keep the strangers from desecrating the crypt"],
+          "secrets": ["She knows the old prayer that opens the reliquary", "Her brother disappeared in the crypt three weeks ago"],
+          "conditions": []
+        },
+        {
+          "slug": "boy",
+          "name": "Wounded Village Boy",
+          "kind": "npc",
+          "description": "A boy of about twelve, pale and shivering, with a bandaged arm. He ran here from the village below.",
+          "disposition": "neutral",
+          "zone": "",
+          "hp": { "current": 5, "max": 8 },
+          "visible": true,
+          "knownToPlayer": true,
+          "dialogueStyle": "Scared, few words. Speaks in fragments. Trusts actions more than words.",
+          "goals": ["Survive", "Get help for the village"],
+          "secrets": [],
+          "conditions": [{ "name": "wounded", "source": "bandit attack", "duration": 0 }]
+        },
+        {
+          "slug": "stranger_scarf",
+          "name": "Stranger with Red Scarf",
+          "kind": "enemy",
+          "description": "A wiry man with a red scarf pulled over his nose. He watches everyone with calculating eyes and keeps one hand near his belt knife.",
+          "disposition": "hostile",
+          "zone": "",
+          "stats": { "ac": 13, "attackBonus": 4, "damageFormula": "1d6+2" },
+          "hp": { "current": 14, "max": 14 },
+          "visible": true,
+          "knownToPlayer": true,
+          "dialogueStyle": "Terse and threatening. Uses short, clipped sentences.",
+          "goals": ["Secure the crypt entrance", "Report back to Lord Veyr"],
+          "secrets": ["Works for Lord Veyr", "Knows there is something valuable in the tomb"],
+          "conditions": [],
+          "tactics": { "priority": ["threaten_to_control", "attack_if_threatened", "flee_if_outnumbered"], "morale": 4, "preferredRange": "melee", "behavior": "aggressive" }
+        },
+        {
+          "slug": "stranger_cudgel",
+          "name": "Stranger with Cudgel",
+          "kind": "enemy",
+          "description": "A large, quiet man carrying a heavy wooden cudgel. He follows the red-scarfed man's lead.",
+          "disposition": "hostile",
+          "zone": "",
+          "stats": { "ac": 12, "attackBonus": 5, "damageFormula": "1d8+3" },
+          "hp": { "current": 18, "max": 18 },
+          "visible": true,
+          "knownToPlayer": true,
+          "dialogueStyle": "Near-silent. Grunts and nods. Lets the other one talk.",
+          "goals": ["Follow orders", "Guard the entrance"],
+          "secrets": [],
+          "conditions": [],
+          "tactics": { "priority": ["attack_nearest", "protect_ally"], "morale": 5, "preferredRange": "melee", "behavior": "defensive" }
+        }
+      ],
+      "objects": []
+    },
+    {
+      "slug": "crypt_stairs",
+      "title": "Crypt Stairs",
+      "summary": "A narrow spiral staircase carved into the rock beneath the chapel. The air grows colder with each step. Water trickles down the walls.",
+      "sensory": {
+        "sight": ["Worn stone steps spiraling downward", "Water stains and moss on the walls", "Faint scratches in the stone"],
+        "sound": ["Dripping water echoing below", "Your own footsteps amplified", "Something scraping far below"],
+        "smell": ["Damp earth", "Cold stone", "A hint of decay"],
+        "atmosphere": ["Claustrophobic", "Descending into the unknown"]
+      },
+      "exits": [
+        { "direction": "Up", "targetScene": "chapel", "description": "Back up to the chapel", "locked": false },
+        { "direction": "Down", "targetScene": "reliquary", "description": "Into the flooded reliquary", "locked": false }
+      ],
+      "clocks": [],
+      "hiddenFacts": [
+        { "slug": "trap_tripwire", "content": "A thin wire is stretched across the third-to-last step, connected to a crossbow mechanism in the wall.", "revealCondition": "Perception DC 13 or Investigation DC 12 while descending carefully", "revealed": false }
+      ],
+      "visibleFacts": ["The stairs are old but structurally sound", "Scratches on the walls look recent"],
+      "zones": [
+        { "slug": "top", "name": "Top of Stairs", "description": "High ground advantage. Can strike down at those below.", "adjacentZones": ["bottom"], "tags": ["elevated", "narrow"] },
+        { "slug": "bottom", "name": "Bottom of Stairs", "description": "Disadvantaged position — attackers above have high ground.", "adjacentZones": ["top"], "tags": ["narrow"] }
+      ],
+      "entities": [],
+      "objects": [
+        {
+          "slug": "trap_crossbow",
+          "name": "Tripwire Trap",
+          "description": "A thin wire stretched across the third-to-last step, nearly invisible in the darkness. Connected to a crossbow mechanism in the wall.",
+          "zone": "",
+          "tags": ["trap", "hidden", "mechanical"],
+          "state": { "armed": true, "detected": false, "damage": "1d8", "triggerDc": 13 },
+          "interactions": [
+            { "verb": "disarm", "precondition": "detected and has thieves tools", "outcome": "DC 12 Dexterity check to safely disarm" },
+            { "verb": "trigger", "precondition": "not detected", "outcome": "1d8 piercing damage, Dexterity save DC 13 for half" },
+            { "verb": "avoid", "precondition": "detected", "outcome": "Can step over carefully, no check needed" }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "reliquary",
+      "title": "Flooded Reliquary",
+      "summary": "A low-ceilinged chamber half-filled with dark, cold water. Stone shelves line the walls, holding corroded reliquaries and shattered urns. A sealed iron door stands at the far end.",
+      "sensory": {
+        "sight": ["Dark water reflecting your lantern light", "Stone shelves with corroded metal containers", "A sealed iron door with a heavy lock"],
+        "sound": ["Water lapping against stone", "Occasional bubble from below the surface"],
+        "smell": ["Stagnant water", "Rust and mineral deposits"],
+        "atmosphere": ["Submerged and forgotten", "Something watches from the water"]
+      },
+      "exits": [
+        { "direction": "Up", "targetScene": "crypt_stairs", "description": "Back up the crypt stairs", "locked": false },
+        { "direction": "East", "targetScene": "bone_hall", "description": "Through the sealed iron door", "locked": true }
+      ],
+      "clocks": [],
+      "hiddenFacts": [
+        { "slug": "ghoul_water", "content": "A crypt ghoul lurks beneath the water in the flooded section, waiting to drag prey under.", "revealCondition": "Perception DC 15 while in the flooded zone, or the ghoul attacks when a player enters the water", "revealed": false }
+      ],
+      "visibleFacts": ["The water is knee-deep and freezing cold", "The iron door has a heavy lock but no visible keyhole — only a recessed symbol of a saint"],
+      "zones": [
+        { "slug": "dry", "name": "Dry Ledge", "description": "Raised stone shelf above the waterline. Stable footing for combat.", "adjacentZones": ["flooded"], "tags": ["elevated"] },
+        { "slug": "flooded", "name": "In the Water", "description": "Knee-deep freezing water. Disadvantage on movement, slippery footing.", "adjacentZones": ["dry"], "tags": ["hazard", "water", "difficult_terrain"] }
+      ],
+      "entities": [],
+      "objects": [
+        {
+          "slug": "iron_door",
+          "name": "Sealed Iron Door",
+          "description": "A heavy iron door with no visible keyhole. A recessed symbol of a praying saint is carved into its face.",
+          "zone": "",
+          "tags": ["locked", "heavy", "rusted"],
+          "state": { "locked": true, "lockDc": 15, "breakDc": 18, "openMethod": "prayer" },
+          "interactions": [
+            { "verb": "inspect", "precondition": "", "outcome": "Reveals the saint symbol and lack of keyhole" },
+            { "verb": "pick lock", "precondition": "has thieves tools", "outcome": "DC 15 Dexterity check — the lock mechanism is hidden behind the symbol" },
+            { "verb": "force open", "precondition": "", "outcome": "DC 18 Strength check — the door is heavy and rusted shut" },
+            { "verb": "pray", "precondition": "knows the Prayer of Saint Maren", "outcome": "The door opens silently" }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "bone_hall",
+      "title": "Bone Hall",
+      "summary": "A long corridor lined with alcoves, each holding carefully arranged skeletal remains. The bones are old, but the arrangement is deliberate — these were honored dead.",
+      "sensory": {
+        "sight": ["Rows of skeletal remains in wall alcoves", "Faded painted symbols above each alcove", "A leather-bound journal on the floor near one alcove"],
+        "sound": ["Absolute silence", "Your breath echoing"],
+        "smell": ["Dry dust", "Old bone", "Faint leather"],
+        "atmosphere": ["Reverent", "A place of rest disturbed"]
+      },
+      "exits": [
+        { "direction": "West", "targetScene": "reliquary", "description": "Back to the flooded reliquary", "locked": false },
+        { "direction": "East", "targetScene": "tomb", "description": "Into the sealed saint's tomb", "locked": false }
+      ],
+      "clocks": [],
+      "hiddenFacts": [
+        { "slug": "brother_journal", "content": "The journal belongs to Brother Halven (Sister Halven's brother). His last entry describes hearing singing from the tomb and feeling compelled to open it.", "revealCondition": "Player picks up or examines the journal", "revealed": false }
+      ],
+      "visibleFacts": ["The bones are arranged with care — these were honored dead", "A small leather journal lies near one of the alcoves"],
+      "zones": [
+        { "slug": "alcove", "name": "In an Alcove", "description": "Recessed niche in the wall. Only one attacker can reach you at a time.", "adjacentZones": ["center"], "tags": ["narrow", "cover"] },
+        { "slug": "center", "name": "Open Corridor", "description": "Center of the passage. No cover but full freedom of movement.", "adjacentZones": ["alcove"], "tags": ["exposed"] }
+      ],
+      "entities": [],
+      "objects": [
+        {
+          "slug": "journal",
+          "name": "Leather Journal",
+          "description": "A small leather-bound journal, its pages damp but legible. It lies on the floor near the western alcoves.",
+          "zone": "",
+          "tags": ["readable", "clue", "portable"],
+          "state": { "read": false },
+          "interactions": [
+            { "verb": "read", "precondition": "", "outcome": "Reveals Brother Halven's last entries about hearing singing from the tomb" },
+            { "verb": "take", "precondition": "", "outcome": "Added to inventory" }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "tomb",
+      "title": "Sealed Saint's Tomb",
+      "summary": "A circular chamber dominated by a stone sarcophagus carved with the likeness of a serene woman — Saint Maren. The air is warmer here, and a faint light emanates from cracks in the sarcophagus lid.",
+      "sensory": {
+        "sight": ["A carved stone sarcophagus with a serene face", "Faint golden light seeping from cracks in the lid", "Symbols of protection carved into the floor"],
+        "sound": ["A low hum, barely audible", "Something like distant singing"],
+        "smell": ["Clean air, impossibly fresh", "A hint of flowers"],
+        "atmosphere": ["Sacred", "Powerful", "Something is contained here"]
+      },
+      "exits": [
+        { "direction": "West", "targetScene": "bone_hall", "description": "Back to the Bone Hall", "locked": false }
+      ],
+      "clocks": [],
+      "hiddenFacts": [],
+      "visibleFacts": ["The sarcophagus lid is sealed with wax and prayer strips", "The light from within pulses gently like breathing", "The protective symbols on the floor are unbroken"],
+      "zones": [
+        { "slug": "entry", "name": "Doorway", "description": "Narrow entry point. Only one can pass at a time — defensible chokepoint.", "adjacentZones": ["center"], "tags": ["narrow", "chokepoint"] },
+        { "slug": "center", "name": "At the Sarcophagus", "description": "Center of the sacred chamber. The protective symbols on the floor may have effects.", "adjacentZones": ["entry"], "tags": ["sacred"] }
+      ],
+      "entities": [],
+      "objects": []
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+# Environment
+.env
+
+# Go
+services/game-api/api
+services/game-api/tmp/
+
+# Node
+apps/web/node_modules/
+apps/web/dist/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
