@@ -79,8 +79,16 @@ func (o *Orchestrator) submitDecisionTurn(ctx context.Context, t *domain.Turn, t
 	// 6–9. Resolve each step.
 	var primary *state.Outcome
 	var stepResults, guidance []string
+	skipped := false // some step was not resolved
 	for i := range res.Steps {
 		st := &res.Steps[i]
+
+		// An earlier step this turn may have killed the target.
+		if name := deadTarget(scene, st); name != "" {
+			stepResults = append(stepResults, fmt.Sprintf("%s: not resolved (%s is already dead)", stepLabel(scene, st), name))
+			skipped = true
+			continue
+		}
 
 		if st.NeedsZoneName {
 			name := fallbackZoneName
@@ -195,13 +203,14 @@ func (o *Orchestrator) submitDecisionTurn(ctx context.Context, t *domain.Turn, t
 			for _, rest := range res.Steps[i+1:] {
 				stepResults = append(stepResults, fmt.Sprintf("%s: not resolved (the player left the scene first)", stepLabel(scene, &rest)))
 			}
-			if i+1 < len(res.Steps) {
-				guidance = append(guidance, "Steps marked 'not resolved' did not happen. Do not narrate them.")
-			}
+			skipped = skipped || i+1 < len(res.Steps)
 			break
 		}
 	}
 
+	if skipped {
+		guidance = append(guidance, "Steps marked 'not resolved' did not happen. Do not narrate them.")
+	}
 	if primary == nil {
 		primary = &state.Outcome{Resolution: domain.ResolutionConversationOnly, Success: true,
 			Plan: &domain.AdjudicationPlan{ActionPossible: true, Resolution: domain.ResolutionConversationOnly}}
@@ -301,6 +310,27 @@ func describeResult(scene *domain.Scene, st *adjudicate.Step, out *state.Outcome
 		s += fmt.Sprintf(" (rolled %d vs DC %d)", out.Roll.Total, st.Plan.Check.DC)
 	}
 	return s
+}
+
+// deadTarget names the step's target if it is a dead creature. Looking at or
+// studying a body is still fine.
+func deadTarget(scene *domain.Scene, st *adjudicate.Step) string {
+	if isInvestigation(st.Action) {
+		return ""
+	}
+	var ids []string
+	for _, ai := range st.Intent.ActionIntents {
+		ids = append(ids, ai.TargetEntityIDs...)
+	}
+	for _, sa := range st.Intent.SpeechActs {
+		ids = append(ids, sa.TargetEntityID)
+	}
+	for _, id := range ids {
+		if e := findEntity(scene, id); e != nil && e.Disposition == domain.DispositionDead {
+			return e.Name
+		}
+	}
+	return ""
 }
 
 func isInvestigation(action string) bool {

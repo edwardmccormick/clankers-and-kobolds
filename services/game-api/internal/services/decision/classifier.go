@@ -184,27 +184,56 @@ func namesPlace(ts []domain.IntentTarget) bool {
 	return slices.ContainsFunc(ts, func(t domain.IntentTarget) bool { return t.EntityID == "" && (t.Name != "" || t.ObjectID != "") })
 }
 
+// matchDestination finds where the player is going, strongest match first. A
+// spot in the room beats an exit that merely mentions it ("stairs behind the
+// altar"), since taking an exit by mistake leaves the scene.
 func matchDestination(scene *domain.Scene, ts []domain.IntentTarget) string {
 	if scene == nil {
 		return OptUnclear
 	}
-	for _, t := range ts {
-		name := strings.ToLower(t.Name)
-		if name == "" {
-			continue
-		}
-		for _, x := range scene.Exits {
-			if strings.Contains(name, strings.ToLower(x.Direction)) || strings.Contains(strings.ToLower(x.Description), name) {
-				return ExitPrefix + x.Direction
+	zone := func(match func(z domain.SceneZone, t domain.IntentTarget) bool) string {
+		for _, t := range ts {
+			for _, z := range scene.Zones {
+				if match(z, t) {
+					return ZonePrefix + z.ID
+				}
 			}
 		}
-		for _, z := range scene.Zones {
-			if strings.EqualFold(z.Name, t.Name) || z.ID == t.ObjectID {
-				return ZonePrefix + z.ID
-			}
-		}
+		return ""
 	}
-	return OptUnclear
+	exit := func(match func(x domain.SceneExit, name string) bool) string {
+		for _, t := range ts {
+			for _, x := range scene.Exits {
+				if t.Name != "" && match(x, strings.ToLower(t.Name)) {
+					return ExitPrefix + x.Direction
+				}
+			}
+		}
+		return ""
+	}
+	dest := zone(func(z domain.SceneZone, t domain.IntentTarget) bool {
+		return z.ID == t.ObjectID || (t.Name != "" && strings.EqualFold(z.Name, t.Name))
+	})
+	if dest == "" {
+		dest = exit(func(x domain.SceneExit, name string) bool {
+			return slices.Contains(strings.Fields(name), strings.ToLower(x.Direction))
+		})
+	}
+	if dest == "" {
+		dest = zone(func(z domain.SceneZone, t domain.IntentTarget) bool {
+			zn, name := strings.ToLower(z.Name), strings.ToLower(t.Name)
+			return zn != "" && name != "" && (strings.Contains(zn, name) || strings.Contains(name, zn))
+		})
+	}
+	if dest == "" {
+		dest = exit(func(x domain.SceneExit, name string) bool {
+			return strings.Contains(strings.ToLower(x.Description), name)
+		})
+	}
+	if dest == "" {
+		return OptUnclear
+	}
+	return dest
 }
 
 func levelFromCheck(pc *domain.ProposedCheck) int {

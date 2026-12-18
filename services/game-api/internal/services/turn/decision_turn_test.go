@@ -265,3 +265,26 @@ func TestFailedSearchTellsNarratorToFailForward(t *testing.T) {
 	}
 	t.Fatal("no failed roll in 50 tries")
 }
+
+func TestBonusAttackSkipsTargetKilledByMainAttack(t *testing.T) {
+	for i := 0; i < 60; i++ { // until the main attack hits
+		s := decisionScene()
+		s.Entities[0].HP = &domain.HitPoints{Current: 1, Max: 1}
+		ts := structureFor(decision.ActAttack)
+		ts.Bonus = p(decision.BonusOffhandAttack, 0.9)
+		dec := &scriptedDecider{dec: decision.TurnDecision{Structure: ts, Steps: []decision.StepDetail{
+			{Step: decision.StepMain, Action: decision.ActAttack, Target: p("guard", 0.9), AttackMode: p("weapon", 0.9)},
+			{Step: decision.StepBonus, Action: decision.BonusOffhandAttack, Target: p("guard", 0.9)},
+		}}}
+		o, _, _, _ := decisionOrchestrator(dec, s)
+		resp := submit(t, o, "", "I stab twice")
+		if !hasMessage(resp, domain.SpeakerNarrator, "already dead") {
+			continue
+		}
+		if len(resp.RollEvents) != 2 { // attack + damage
+			t.Errorf("rolled against a corpse: %+v", resp.RollEvents)
+		}
+		return
+	}
+	t.Fatal("main attack never killed the guard")
+}
