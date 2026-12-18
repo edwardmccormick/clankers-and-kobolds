@@ -83,6 +83,9 @@ func (s *Service) Ask(ctx context.Context, req domain.SubmitDMInquiryRequest) (*
 	if err != nil {
 		return nil, fmt.Errorf("load character: %w", err)
 	}
+	if err := character.CheckScene(req.SceneID); err != nil {
+		return nil, err
+	}
 
 	var memories []domain.MemoryEntry
 	if mems, err := s.memoryRepo.ListByCampaign(ctx, req.CampaignID); err == nil {

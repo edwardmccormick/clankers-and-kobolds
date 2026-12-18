@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -45,6 +46,10 @@ func (h *InquiryHandler) Ask(c *gin.Context) {
 	}
 
 	resp, err := h.service.Ask(c.Request.Context(), req)
+	if errors.Is(err, domain.ErrSceneChanged) {
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

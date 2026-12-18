@@ -77,6 +77,14 @@ func (o *Orchestrator) SubmitTurn(ctx context.Context, req domain.SubmitTurnRequ
 	}
 	defer release()
 
+	character, err := o.CharRepo.Get(ctx, req.CharacterID)
+	if err != nil {
+		return nil, fmt.Errorf("load character: %w", err)
+	}
+	if err := character.CheckScene(req.SceneID); err != nil {
+		return nil, err
+	}
+
 	// 1. Create turn record
 	t, err := o.TurnRepo.Create(ctx, req)
 	if err != nil {
@@ -98,10 +106,6 @@ func (o *Orchestrator) SubmitTurn(ctx context.Context, req domain.SubmitTurnRequ
 	scene, err := o.SceneRepo.Get(ctx, req.SceneID)
 	if err != nil {
 		return nil, fmt.Errorf("load scene: %w", err)
-	}
-	character, err := o.CharRepo.Get(ctx, req.CharacterID)
-	if err != nil {
-		return nil, fmt.Errorf("load character: %w", err)
 	}
 
 	// Load recent messages and memories for context

@@ -45,6 +45,7 @@ export function ChatPanel({
   const [historyIndex, setHistoryIndex] = useState(-1);
   const [suggestions, setSuggestions] = useState<SuggestedAction[]>([]);
   const [quotaWarning, setQuotaWarning] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -61,6 +62,14 @@ export function ChatPanel({
     onBusyChange?.(submitting);
   }, [submitting, onBusyChange]);
 
+  // The server refuses to act in a scene the character has left, e.g. after
+  // someone else restarted. Catch up, and keep what the player typed.
+  async function catchUp() {
+    setNotice("The adventure has moved on since this screen loaded, so nothing happened. You're up to date now.");
+    onTurnSubmitted?.();
+    await api.getMessages(campaignId).then(setMessages).catch(console.error);
+  }
+
   const hasAskOnly = ask.trim() && !say.trim() && !doAction.trim();
   const hasTurnInput = say.trim() || doAction.trim();
 
@@ -68,6 +77,7 @@ export function ChatPanel({
     if (!hasTurnInput) return;
     setSubmitting(true);
     setSuggestions([]);
+    setNotice(null);
     try {
       const req: SubmitTurnRequest = {
         campaignId,
@@ -86,7 +96,9 @@ export function ChatPanel({
       onTurnSubmitted?.();
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Failed to submit turn";
-      if (msg.includes("429")) {
+      if (msg.startsWith("API error: 409")) {
+        await catchUp();
+      } else if (msg.includes("429")) {
         setQuotaWarning(msg.replace(/^API error: 429 — /, ""));
       } else {
         console.error("Failed to submit turn", e);
@@ -100,6 +112,7 @@ export function ChatPanel({
     if (!ask.trim()) return;
     setSubmitting(true);
     setSuggestions([]);
+    setNotice(null);
     try {
       const resp = await api.askDM({
         campaignId,
@@ -113,7 +126,11 @@ export function ChatPanel({
       }
       setAsk("");
     } catch (e) {
-      console.error("Failed to ask DM", e);
+      if (e instanceof Error && e.message.startsWith("API error: 409")) {
+        await catchUp();
+      } else {
+        console.error("Failed to ask DM", e);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -211,6 +228,12 @@ export function ChatPanel({
           ))
         )}
       </div>
+
+      {notice && (
+        <div role="status" className="mx-4 mt-2 p-3 rounded bg-amber-900/30 border border-amber-700 text-amber-300 text-sm">
+          {notice}
+        </div>
+      )}
 
       {quotaWarning && (
         <div className="mx-4 mt-2 p-3 rounded bg-amber-900/30 border border-amber-700 text-amber-300 text-sm flex items-center justify-between">

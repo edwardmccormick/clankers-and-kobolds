@@ -83,6 +83,18 @@ func submit(t *testing.T, o *Orchestrator, say, do string) *domain.SubmitTurnRes
 	return resp
 }
 
+// A screen left open while someone else restarted the adventure.
+func TestTurnFromAnOutdatedSceneIsRefused(t *testing.T) {
+	o, msgs, _, _ := decisionOrchestrator(nil, decisionScene())
+	_, err := o.SubmitTurn(context.Background(), domain.SubmitTurnRequest{CampaignID: "camp_test", CharacterID: "char_test", SceneID: "scene_crypt", Do: "attack"})
+	if !errors.Is(err, domain.ErrSceneChanged) {
+		t.Fatalf("got %v, want ErrSceneChanged", err)
+	}
+	if len(msgs.saved) != 0 {
+		t.Error("a refused turn must leave nothing behind")
+	}
+}
+
 func hasMessage(resp *domain.SubmitTurnResponse, speaker domain.MessageSpeaker, substr string) bool {
 	for _, m := range resp.Messages {
 		if m.Speaker == speaker && strings.Contains(m.Content, substr) {
