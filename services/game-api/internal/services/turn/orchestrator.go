@@ -13,6 +13,8 @@ import (
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/services/adjudication"
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/services/combat"
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/services/complexity"
+	"github.com/tedmccormick/referee-loop/services/game-api/internal/services/decision"
+	"github.com/tedmccormick/referee-loop/services/game-api/internal/services/decision/adjudicate"
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/services/dice"
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/services/intent"
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/services/llm"
@@ -45,7 +47,19 @@ type Orchestrator struct {
 	Mutator      *state.Mutator
 	Memory       *memory.Service
 	Combat       *combat.Service
+
+	// Decision engine (decision-engine-jev.md). When DecisionEngine is
+	// EngineJev and Decider is set, intent + adjudication come from the
+	// Decider and the Go adjudicator instead of the two LLM calls.
+	DecisionEngine string
+	Decider        decision.Decider
+	DecisionPolicy adjudicate.Policy
 }
+
+const (
+	EngineJev    = "jev"
+	EngineLegacy = "legacy"
+)
 
 func modelTag(m llm.ModelInfo) string {
 	tag := fmt.Sprintf("[%s:%s]", m.Provider, m.Model)
@@ -137,6 +151,10 @@ func (o *Orchestrator) SubmitTurn(ctx context.Context, req domain.SubmitTurnRequ
 		})
 	}
 
+	if o.DecisionEngine == EngineJev && o.Decider != nil {
+		return o.submitDecisionTurn(ctx, t, tc, activeContracts, allMessages)
+	}
+
 	// 3. Parse intent (LLM call #1)
 	if o.IntentParser == nil {
 		return o.fallbackStubResponse(ctx, t, allMessages)
@@ -158,7 +176,7 @@ func (o *Orchestrator) SubmitTurn(ctx context.Context, req domain.SubmitTurnRequ
 	intentJSON, _ := json.Marshal(parsedIntent)
 	allMessages = append(allMessages, domain.GameMessage{
 		TurnID: t.ID, Speaker: domain.SpeakerDebug,
-		Content: fmt.Sprintf("%s Intent: %s", modelTag(intentModel), string(intentJSON)),
+		Content:    fmt.Sprintf("%s Intent: %s", modelTag(intentModel), string(intentJSON)),
 		Visibility: domain.VisibilityGMDebug, CreatedAt: time.Now(),
 	})
 
@@ -204,7 +222,7 @@ func (o *Orchestrator) SubmitTurn(ctx context.Context, req domain.SubmitTurnRequ
 	planJSON, _ := json.Marshal(plan)
 	allMessages = append(allMessages, domain.GameMessage{
 		TurnID: t.ID, Speaker: domain.SpeakerDebug,
-		Content: fmt.Sprintf("%s Adjudication: %s", modelTag(adjModel), string(planJSON)),
+		Content:    fmt.Sprintf("%s Adjudication: %s", modelTag(adjModel), string(planJSON)),
 		Visibility: domain.VisibilityGMDebug, CreatedAt: time.Now(),
 	})
 
@@ -294,49 +312,10 @@ func (o *Orchestrator) SubmitTurn(ctx context.Context, req domain.SubmitTurnRequ
 
 	// 9b. On successful attack, roll damage and apply HP loss
 	if plan.Resolution == domain.ResolutionAttackRoll && outcome.Success && parsedIntent != nil {
-		// TODO: read damage formula from equipped weapon + ability modifier
-		damageFormula := "1d6+3"
-		dmgRoll, dmgErr := dice.Roll(damageFormula, "damage")
-		if dmgErr == nil {
-			dmgRoll.TurnID = t.ID
-			allRollEvents = append(allRollEvents, *dmgRoll)
-			_ = o.EventRepo.Append(ctx, t.ID, domain.EventDiceRolled, dmgRoll)
-
-			for _, ai := range parsedIntent.ActionIntents {
-				for _, tid := range ai.TargetEntityIDs {
-					if ent := findEntity(scene, tid); ent != nil && ent.HP != nil {
-						oldHP := ent.HP.Current
-						ent.HP.Current -= dmgRoll.Total
-						if ent.HP.Current < 0 {
-							ent.HP.Current = 0
-						}
-						dmgEvent := domain.StateEvent{
-							TurnID:    t.ID,
-							Type:      domain.StateHPChanged,
-							EntityID:  ent.ID,
-							Before:    map[string]any{"hp": oldHP},
-							After:     map[string]any{"hp": ent.HP.Current},
-							CreatedAt: time.Now(),
-						}
-						allStateEvents = append(allStateEvents, dmgEvent)
-						_ = o.EventRepo.AppendMany(ctx, t.ID, []domain.StateEvent{dmgEvent})
-						_ = o.EntityRepo.Update(ctx, ent)
-
-						// Check for entity death
-						if ent.HP.Current <= 0 {
-							ent.Visible = false
-							ent.Disposition = domain.DispositionDead
-							_ = o.EntityRepo.Update(ctx, ent)
-							allMessages = append(allMessages, domain.GameMessage{
-								TurnID: t.ID, Speaker: domain.SpeakerRules,
-								Content:    fmt.Sprintf("%s has been defeated!", ent.Name),
-								Visibility: domain.VisibilityPlayer, CreatedAt: time.Now(),
-							})
-						}
-					}
-				}
-			}
-		}
+		dmgRolls, dmgEvents, dmgMsgs := o.applyAttackDamage(ctx, t.ID, scene, parsedIntent)
+		allRollEvents = append(allRollEvents, dmgRolls...)
+		allStateEvents = append(allStateEvents, dmgEvents...)
+		allMessages = append(allMessages, dmgMsgs...)
 	}
 
 	// Dice message for player
@@ -385,9 +364,19 @@ func (o *Orchestrator) SubmitTurn(ctx context.Context, req domain.SubmitTurnRequ
 		})
 	}
 
+	return o.completeTurn(ctx, t, tc, activeContracts, outcome, narOutput, allMessages, allRollEvents, allStateEvents)
+}
+
+// completeTurn runs enemy turns, saves messages, updates memory and expires
+// next-turn contracts. Shared by the legacy and decision-engine paths.
+func (o *Orchestrator) completeTurn(ctx context.Context, t *domain.Turn, tc *TurnContext, activeContracts []domain.DMContract, outcome *state.Outcome, narOutput *domain.NarrationOutput,
+	allMessages []domain.GameMessage, allRollEvents []domain.RollEvent, allStateEvents []domain.StateEvent) (*domain.SubmitTurnResponse, error) {
+	req := tc.Request
 	// 11. Enemy turns (if combat is active)
-	if o.Combat != nil {
-		enemyActions, combatEvents, err := o.Combat.ResolveEnemyTurns(ctx, t.ID, scene, character)
+	// Enemies in a scene the player just left don't get to act on them.
+	// TODO: opportunity attacks when leaving melee without Disengage.
+	if o.Combat != nil && !sceneChanged(allStateEvents) {
+		enemyActions, combatEvents, err := o.Combat.ResolveEnemyTurns(ctx, t.ID, tc.Scene, tc.Character)
 		if err != nil {
 			log.Printf("enemy turn resolution failed: %v", err)
 		}
@@ -488,11 +477,11 @@ func (o *Orchestrator) resolveMovement(ctx context.Context, turnID string, scene
 				character.Position.ZoneID = ""
 				_ = o.CharRepo.Update(ctx, character)
 				events = append(events, domain.StateEvent{
-					TurnID:   turnID,
-					Type:     domain.StateSceneChanged,
-					EntityID: character.ID,
-					Before:   map[string]any{"sceneId": oldSceneID, "zoneId": oldZoneID},
-					After:    map[string]any{"sceneId": character.Position.SceneID, "zoneId": ""},
+					TurnID:    turnID,
+					Type:      domain.StateSceneChanged,
+					EntityID:  character.ID,
+					Before:    map[string]any{"sceneId": oldSceneID, "zoneId": oldZoneID},
+					After:     map[string]any{"sceneId": character.Position.SceneID, "zoneId": ""},
 					CreatedAt: time.Now(),
 				})
 				log.Printf("deterministic movement: scene %s → %s via exit %q", oldSceneID, exit.TargetSceneID, exit.Direction)
@@ -503,7 +492,7 @@ func (o *Orchestrator) resolveMovement(ctx context.Context, turnID string, scene
 			}
 		}
 
-		}
+	}
 	return events
 }
 
@@ -518,4 +507,53 @@ func (o *Orchestrator) fallbackStubResponse(ctx context.Context, t *domain.Turn,
 		TurnID: t.ID, Messages: messages,
 		RollEvents: []domain.RollEvent{}, StateEvents: []domain.StateEvent{},
 	}, nil
+}
+
+// applyAttackDamage rolls damage for a hit and applies HP loss to the
+// intent's target entities, marking any at 0 HP defeated.
+func (o *Orchestrator) applyAttackDamage(ctx context.Context, turnID string, scene *domain.Scene, parsedIntent *domain.ParsedIntent) (rolls []domain.RollEvent, events []domain.StateEvent, msgs []domain.GameMessage) {
+	// TODO: read damage formula from equipped weapon + ability modifier
+	damageFormula := "1d6+3"
+	dmgRoll, dmgErr := dice.Roll(damageFormula, "damage")
+	if dmgErr == nil {
+		dmgRoll.TurnID = turnID
+		rolls = append(rolls, *dmgRoll)
+		_ = o.EventRepo.Append(ctx, turnID, domain.EventDiceRolled, dmgRoll)
+
+		for _, ai := range parsedIntent.ActionIntents {
+			for _, tid := range ai.TargetEntityIDs {
+				if ent := findEntity(scene, tid); ent != nil && ent.HP != nil {
+					oldHP := ent.HP.Current
+					ent.HP.Current -= dmgRoll.Total
+					if ent.HP.Current < 0 {
+						ent.HP.Current = 0
+					}
+					dmgEvent := domain.StateEvent{
+						TurnID:    turnID,
+						Type:      domain.StateHPChanged,
+						EntityID:  ent.ID,
+						Before:    map[string]any{"hp": oldHP},
+						After:     map[string]any{"hp": ent.HP.Current},
+						CreatedAt: time.Now(),
+					}
+					events = append(events, dmgEvent)
+					_ = o.EventRepo.AppendMany(ctx, turnID, []domain.StateEvent{dmgEvent})
+					_ = o.EntityRepo.Update(ctx, ent)
+
+					// Check for entity death
+					if ent.HP.Current <= 0 {
+						ent.Visible = false
+						ent.Disposition = domain.DispositionDead
+						_ = o.EntityRepo.Update(ctx, ent)
+						msgs = append(msgs, domain.GameMessage{
+							TurnID: turnID, Speaker: domain.SpeakerRules,
+							Content:    fmt.Sprintf("%s has been defeated!", ent.Name),
+							Visibility: domain.VisibilityPlayer, CreatedAt: time.Now(),
+						})
+					}
+				}
+			}
+		}
+	}
+	return rolls, events, msgs
 }

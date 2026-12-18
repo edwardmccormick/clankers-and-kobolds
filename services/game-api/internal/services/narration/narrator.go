@@ -35,7 +35,9 @@ Guidelines:
 - Rules messages explain mechanical outcomes when helpful.
 - DM messages provide guidance or clarification.
 - Keep narration evocative but concise. 2-4 sentences per narrator message.
-- NPC dialogue should match the character's established dialogue style.`
+- NPC dialogue should match the character's established dialogue style.
+- If stepResults is present, the turn had several parts: narrate them in order and honor each result exactly.
+- Follow every line in guidance.`
 
 type Narrator struct {
 	router llm.ModelRouter
@@ -46,16 +48,20 @@ func NewNarrator(router llm.ModelRouter) *Narrator {
 }
 
 type narrationRequest struct {
-	SceneSummary string          `json:"sceneSummary"`
-	Entities     string          `json:"entities"`
-	Character    string          `json:"character"`
-	PlayerSay    string          `json:"playerSay"`
-	PlayerDo     string          `json:"playerDo"`
-	Resolution   string          `json:"resolution"`
-	Success      bool            `json:"success"`
-	RollResult   string          `json:"rollResult,omitempty"`
-	StateChanges string          `json:"stateChanges,omitempty"`
-	Tone         string          `json:"tone"`
+	SceneSummary string `json:"sceneSummary"`
+	Entities     string `json:"entities"`
+	Character    string `json:"character"`
+	PlayerSay    string `json:"playerSay"`
+	PlayerDo     string `json:"playerDo"`
+	Resolution   string `json:"resolution"`
+	Success      bool   `json:"success"`
+	RollResult   string `json:"rollResult,omitempty"`
+	StateChanges string `json:"stateChanges,omitempty"`
+	Tone         string `json:"tone"`
+	// Decision-engine turns: every resolved step, in order, and any
+	// rendering constraints (e.g. brief combat speech).
+	StepResults []string `json:"stepResults,omitempty"`
+	Guidance    []string `json:"guidance,omitempty"`
 }
 
 type narrationResponse struct {
@@ -71,7 +77,16 @@ type narrationMessage struct {
 }
 
 func (n *Narrator) Render(ctx context.Context, sceneSummary, entityList, characterSummary, say, do string, outcome *state.Outcome, stateEvents []domain.StateEvent, tone string) (*domain.NarrationOutput, llm.ModelInfo, error) {
+	return n.RenderTurn(ctx, sceneSummary, entityList, characterSummary, say, do, outcome, stateEvents, tone, nil, nil)
+}
+
+// RenderTurn narrates a turn that resolved several steps. outcome is the
+// primary step (it sets the headline resolution); stepResults describes each
+// step's adjudicated result; guidance constrains the rendering.
+func (n *Narrator) RenderTurn(ctx context.Context, sceneSummary, entityList, characterSummary, say, do string, outcome *state.Outcome, stateEvents []domain.StateEvent, tone string, stepResults, guidance []string) (*domain.NarrationOutput, llm.ModelInfo, error) {
 	req := narrationRequest{
+		StepResults:  stepResults,
+		Guidance:     guidance,
 		SceneSummary: sceneSummary,
 		Entities:     entityList,
 		Character:    characterSummary,
@@ -131,4 +146,47 @@ func (n *Narrator) Render(ctx context.Context, sceneSummary, entityList, charact
 		Messages:     messages,
 		JournalEntry: narResp.JournalEntry,
 	}, info, nil
+}
+
+const zoneNamePrompt = `You name a new tactical position a player just moved to in a tabletop RPG scene. Reply with ONLY the name: 1-4 words, title case, no punctuation, no quotes. Examples: Chandelier, Behind The Bar, Collapsed Pillar.`
+
+// NameZone names a new position for the decision engine. The LLM supplies
+// only the name; the zone's mechanics are decided in Go.
+func (n *Narrator) NameZone(ctx context.Context, sceneSummary, say, do string) (string, error) {
+	resp, err := n.router.Complete(ctx, llm.ModelRequest{
+		UseCase:     llm.UseNarration,
+		System:      zoneNamePrompt,
+		Prompt:      fmt.Sprintf("Scene: %s\nPlayer says: %q\nPlayer does: %q\nName the spot the player moves to.", sceneSummary, say, do),
+		Temperature: 0.3,
+		MaxTokens:   20,
+	})
+	if err != nil {
+		return "", err
+	}
+	name := strings.Trim(strings.TrimSpace(resp.Text), "\"'.")
+	if name == "" || len(name) > 40 || strings.Contains(name, "\n") {
+		return "", fmt.Errorf("unusable zone name %q", resp.Text)
+	}
+	return name, nil
+}
+
+const clarifyPrompt = `You are the Dungeon Master. The rules engine could not tell what the player meant. Ask ONE short, in-character clarifying question (one sentence) that resolves the listed uncertainties. Offer the likely options. Do not narrate any outcome. Reply with only the question.`
+
+// Clarify writes a clarifying question when a template can't cover it.
+func (n *Narrator) Clarify(ctx context.Context, sceneSummary, entityList, say, do string, reasons []string) (string, error) {
+	resp, err := n.router.Complete(ctx, llm.ModelRequest{
+		UseCase:     llm.UseNarration,
+		System:      clarifyPrompt,
+		Prompt:      fmt.Sprintf("Scene: %s\nCreatures: %s\nPlayer says: %q\nPlayer does: %q\nUncertain: %s", sceneSummary, entityList, say, do, strings.Join(reasons, "; ")),
+		Temperature: 0.4,
+		MaxTokens:   120,
+	})
+	if err != nil {
+		return "", err
+	}
+	q := strings.TrimSpace(resp.Text)
+	if q == "" {
+		return "", fmt.Errorf("empty clarification")
+	}
+	return q, nil
 }
