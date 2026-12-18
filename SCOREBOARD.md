@@ -488,3 +488,67 @@ A1 + M2 ──→ Q1 ──→ Q2
 - Test: near-limit routes to cheaper model
 - Test: paid user has higher limits than free
 - Test: degradation message is player-friendly, not technical
+
+---
+
+# Decision Engine (Jev) — D-series
+
+Spec: [decision-engine-jev.md](decision-engine-jev.md)
+
+```
+D1 ──→ D2 ──→ D3 ──→ D5 ──→ D6
+        │             ↑
+        └──→ D4 ──────┘
+```
+
+- **D1** (Jev client) is the foundation: HTTP, retries, cost logging, recording
+- **D2** (Pass 1) needs D1: turn-structure questions + Classify fallback
+- **D3** (Pass 2) needs D2: per-step targets/skills/roll/difficulty/advantage
+- **D4** (Go adjudicator) needs D2's types: pure rules, test-first
+- **D5** (Orchestrator wiring) needs D3 + D4: `DECISION_ENGINE` switch, clarification path
+- **D6** (Evals + playtest) needs D5
+
+## D1 — Jev client `[x]`
+
+- `internal/services/decision`: `Decider` interface, typed question/answer structs (choice, noul, score)
+- `JevDecider`: `POST /v1/systemone`, bearer auth, 10s timeout, 3 retries w/ backoff on 429/529 honoring `retry-after`
+- Env: `JEV_API_KEY`, `JEV_MODEL` (default `jev-1.16.0`), `JEV_BASE_URL`
+- `ModelCostEvent` per call (provider `typesafe`, use case `decision`)
+- `decision_requested` / `decision_answered` events; `ReplayDecider` reads them back
+- Tests: request encoding, response decoding, retry behavior against `httptest` server
+
+## D2 — Pass 1: turn structure `[x]`
+
+- Questions: `main_action`, `bonus_action`, `moving`, `talking`, `looking`, `recalling`; canonical option order
+- `state` payload: scene summary, entities, character, recent history, player say/do
+- `ClassifierDecider` adapts `intent.Classify` to the same `TurnStructure`; `FallbackDecider` on transport errors
+- Tests: option order is stable, classifier mapping table
+
+## D3 — Pass 2: step details `[x]`
+
+- Build per-step questions only for selected steps; target/destination options from scene (ID-sorted, `none`/`unclear` last)
+- Skill options restricted per 2024 action table; attack mode; needs-roll; difficulty score; advantage; new-position elevated/cover
+- Tests: question set per action, dynamic option lists, skill restrictions
+
+## D4 — Go adjudicator `[x]`
+
+- Pure `Adjudicate(decision, scene, character, contracts) → []Step` (ParsedIntent + AdjudicationPlan per step)
+- DC ladder, contract/module overrides, combat free-action conversion, state-change rule table, locked exits
+- Clarification policy: thresholds from `config/decision.yaml`, template vs narrator escalation
+- `Mutator` gains `condition_added`/`condition_removed`; `rules.Validate` accepts all 18 skills
+- Test-first
+
+## D5 — Orchestrator wiring `[x]`
+
+- `DECISION_ENGINE=jev|legacy` (default `jev` when key present); legacy path untouched
+- Jev branch: pass 1 → clarify? → pass 2 → clarify? → adjudicate → loop steps through validate/roll/resolve/mutate → narrate once
+- Narrator names `new_position` zones; brief-speech instruction in combat
+- Tests: orchestrator with fake Decider covers multi-step turn, clarification, fallback
+
+## D6 — Evals + playtest `[~]`
+
+- `-tags llmeval` Jev eval set incl. `chapel_under_blackpine` phrasings; per-question accuracy/confidence report
+- Replay recorded turns as regression fixtures
+- Browser playtest against Docker Postgres; tune thresholds; then delete legacy path in its own commit
+- Done: live eval set (98%), first browser playtest (findings in spec §Refinements), `ReplayClient`
+- Open: a replay harness that loads recorded `decision_*` events from Postgres as fixtures; more playtesting; legacy removal

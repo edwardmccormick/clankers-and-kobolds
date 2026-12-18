@@ -1,0 +1,12 @@
+# Decision-engine clarification thresholds (decision-engine-jev.md).
+# When Jev's confidence in a player-intent answer falls below its threshold,
+# the DM asks the player instead of resolving. One unsure answer gets a
+# template question; two or more (or an unclear/contradictory target) go to
+# the narrator LLM. Skill, roll, difficulty and advantage are DM judgments and
+# never ask the player. Tune from the clarification_requested events.
+thresholds:
+  main_action: 0.6
+  bonus_action: 0.5
+  target: 0.5
+  destination: 0.5
+  attack_mode: 0.5

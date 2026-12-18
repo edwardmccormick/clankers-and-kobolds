@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -183,9 +184,56 @@ func (m *Mutator) Apply(ctx context.Context, turnID string, scene *domain.Scene,
 				_ = m.EntityRepo.Update(ctx, ent)
 			}
 
+		case "condition_added", "condition_removed":
+			name, _ := change.NewValue.(string)
+			if name == "" {
+				break
+			}
+			add := change.Type == "condition_added"
+			if ent := findEntity(scene, change.TargetID); ent != nil {
+				before := conditionNames(ent.Conditions)
+				if next, changed := setCondition(ent.Conditions, name, add); changed {
+					ent.Conditions = next
+					event.Before = map[string]any{"conditions": before}
+					event.After = map[string]any{"conditions": conditionNames(next)}
+					_ = m.EntityRepo.Update(ctx, ent)
+				} else {
+					event.After = nil
+				}
+			} else if change.TargetID == character.ID || change.TargetID == "player" {
+				before := conditionNames(character.Conditions)
+				if next, changed := setCondition(character.Conditions, name, add); changed {
+					character.Conditions = next
+					event.EntityID = character.ID
+					event.Before = map[string]any{"conditions": before}
+					event.After = map[string]any{"conditions": conditionNames(next)}
+					_ = m.CharRepo.Update(ctx, character)
+				} else {
+					event.After = nil
+				}
+			} else {
+				event.After = nil
+			}
+
 		case "zone_created":
-			if name, ok := change.NewValue.(string); ok {
-				zoneID := fmt.Sprintf("zone_dynamic_%d", time.Now().UnixMilli())
+			// NewValue is the zone name, or {"name": ..., "tags": [...]}
+			// from the decision-engine adjudicator.
+			var tags []string
+			if nv, ok := change.NewValue.(map[string]any); ok {
+				change.NewValue, _ = nv["name"].(string)
+				switch t := nv["tags"].(type) {
+				case []string:
+					tags = t
+				case []any:
+					for _, x := range t {
+						if s, ok := x.(string); ok {
+							tags = append(tags, s)
+						}
+					}
+				}
+			}
+			if name, ok := change.NewValue.(string); ok && name != "" {
+				zoneID := fmt.Sprintf("zone_dynamic_%d", time.Now().UnixNano())
 				desc := change.Description
 				if desc == "" {
 					desc = fmt.Sprintf("Dynamic position: %s", name)
@@ -200,10 +248,19 @@ func (m *Mutator) Apply(ctx context.Context, turnID string, scene *domain.Scene,
 					Name:            name,
 					Description:     desc,
 					AdjacentZoneIDs: adjIDs,
+					Tags:            tags,
+				}
+				// Adjacency is read from either side, so link both ways.
+				for i := range scene.Zones {
+					if scene.Zones[i].ID == change.Field {
+						scene.Zones[i].AdjacentZoneIDs = append(scene.Zones[i].AdjacentZoneIDs, zoneID)
+					}
 				}
 				scene.Zones = append(scene.Zones, newZone)
 				event.After = map[string]any{"zoneId": zoneID, "name": name}
-				_ = m.SceneRepo.Update(ctx, scene)
+				if err := m.SceneRepo.Update(ctx, scene); err != nil {
+					log.Printf("saving new zone %q failed: %v", name, err)
+				}
 			}
 
 		case "zone_assigned":
@@ -231,10 +288,14 @@ func (m *Mutator) Apply(ctx context.Context, turnID string, scene *domain.Scene,
 				if _, err := m.SceneRepo.Get(ctx, resolvedID); err != nil {
 					resolvedID = resolveSceneFromExits(scene, newSceneID)
 				}
+				// No event when the player doesn't actually leave: callers
+				// treat scene_changed as proof they did.
 				if resolvedID == "" {
+					event.After = nil
 					break
 				}
 				if _, err := m.SceneRepo.Get(ctx, resolvedID); err != nil {
+					event.After = nil
 					break
 				}
 				event.Before = map[string]any{"sceneId": character.Position.SceneID, "zoneId": character.Position.ZoneID}
@@ -268,6 +329,13 @@ func resolveZone(scene *domain.Scene, value string) string {
 			return value
 		}
 	}
+	// Exact name beats fuzzy, newest first: "Behind The Altar" must not land
+	// in an older "Altar".
+	for i := len(scene.Zones) - 1; i >= 0; i-- {
+		if strings.EqualFold(scene.Zones[i].Name, value) {
+			return scene.Zones[i].ID
+		}
+	}
 	lower := strings.ToLower(value)
 	for _, z := range scene.Zones {
 		if strings.Contains(lower, strings.ToLower(z.Name)) ||
@@ -279,7 +347,10 @@ func resolveZone(scene *domain.Scene, value string) string {
 }
 
 func resolveSceneFromExits(scene *domain.Scene, llmValue string) string {
-	lower := strings.ToLower(llmValue)
+	lower := strings.ToLower(strings.TrimSpace(llmValue))
+	if lower == "" {
+		return "" // would fuzzy-match every exit
+	}
 	for _, exit := range scene.Exits {
 		if exit.TargetSceneID == "" {
 			continue
@@ -325,4 +396,29 @@ func toInt(v any) (int, bool) {
 		return n, err == nil
 	}
 	return 0, false
+}
+
+func conditionNames(cs []domain.Condition) []string {
+	names := make([]string, len(cs))
+	for i, c := range cs {
+		names[i] = c.Name
+	}
+	return names
+}
+
+// setCondition adds or removes a named condition, reporting whether anything
+// changed. Adding an existing condition is a no-op.
+func setCondition(cs []domain.Condition, name string, add bool) ([]domain.Condition, bool) {
+	for i, c := range cs {
+		if strings.EqualFold(c.Name, name) {
+			if add {
+				return cs, false
+			}
+			return append(append([]domain.Condition{}, cs[:i]...), cs[i+1:]...), true
+		}
+	}
+	if !add {
+		return cs, false
+	}
+	return append(append([]domain.Condition{}, cs...), domain.Condition{Name: name}), true
 }

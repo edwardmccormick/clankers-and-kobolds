@@ -184,9 +184,17 @@ func (a *AdjudicationPlan) RequiresRoll() bool {
 		a.Resolution == ResolutionContest
 }
 
+// RollFormula is the d20 roll for the plan's check, honoring advantage
+// (keep highest of 2) and disadvantage (keep lowest of 2).
 func (a *AdjudicationPlan) RollFormula() string {
 	if a.Check == nil {
 		return ""
+	}
+	switch a.Check.AdvantageState {
+	case "advantage":
+		return "2d20kh1"
+	case "disadvantage":
+		return "2d20kl1"
 	}
 	return "1d20"
 }

@@ -13,6 +13,8 @@ import (
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/repository/postgres"
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/services/adjudication"
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/services/combat"
+	"github.com/tedmccormick/referee-loop/services/game-api/internal/services/decision"
+	"github.com/tedmccormick/referee-loop/services/game-api/internal/services/decision/adjudicate"
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/services/gmchat"
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/services/inquiry"
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/services/intent"
@@ -205,6 +207,8 @@ func SetupRouter(pool *pgxpool.Pool, cfg config.Config) *gin.Engine {
 		log.Println("WARNING: No LLM API keys set — running in stub mode")
 	}
 
+	configureDecisionEngine(cfg, orchestrator, router, costEventRepo)
+
 	var gmChatService *gmchat.Service
 	if router != nil {
 		gmChatService = gmchat.NewService(router, memoryRepo, sceneRepo, charRepo)
@@ -250,6 +254,7 @@ func SetupRouter(pool *pgxpool.Pool, cfg config.Config) *gin.Engine {
 		api.GET("/campaigns", optionalAuth, campaignH.List)
 		api.POST("/campaigns", optionalAuth, campaignH.Create)
 		api.GET("/campaigns/:campaignId", campaignH.Get)
+		api.POST("/campaigns/:campaignId/restart", optionalAuth, campaignH.Restart)
 		api.POST("/modules/import", optionalAuth, moduleH.Import)
 		api.POST("/modules/generate", optionalAuth, adventureGenH.Generate)
 
@@ -287,3 +292,37 @@ func SetupRouter(pool *pgxpool.Pool, cfg config.Config) *gin.Engine {
 	return r
 }
 
+// configureDecisionEngine wires Jev + the Go adjudicator into the turn
+// orchestrator (decision-engine-jev.md). Jev is primary; the constrained LLM
+// classifier is the outage fallback when an LLM router exists.
+func configureDecisionEngine(cfg config.Config, o *turnservice.Orchestrator, router llm.ModelRouter, costs decision.CostRecorder) {
+	o.DecisionEngine = cfg.DecisionEngine
+	pol, err := adjudicate.LoadPolicy(cfg.DecisionPolicyPath)
+	if err != nil {
+		log.Printf("WARNING: decision policy %s unreadable, using defaults: %v", cfg.DecisionPolicyPath, err)
+	}
+	o.DecisionPolicy = pol
+	if cfg.DecisionEngine != turnservice.EngineJev {
+		log.Printf("Decision engine: legacy (LLM intent + adjudication)")
+		return
+	}
+
+	var fallback decision.Decider
+	if router != nil {
+		fallback = &decision.ClassifierDecider{Classifier: intent.NewParser(router)}
+	}
+	switch {
+	case cfg.JevAPIKey != "":
+		o.Decider = &decision.FallbackDecider{
+			Primary:   &decision.JevDecider{Client: decision.NewJevClient(cfg.JevAPIKey, cfg.JevModel, cfg.JevBaseURL, costs)},
+			Secondary: fallback,
+		}
+		log.Printf("Decision engine: jev (%s), fallback classifier=%v", cfg.JevModel, fallback != nil)
+	case fallback != nil:
+		o.Decider = fallback
+		log.Printf("WARNING: DECISION_ENGINE=jev but JEV_API_KEY is unset; using the LLM classifier with the Go adjudicator")
+	default:
+		o.DecisionEngine = turnservice.EngineLegacy
+		log.Printf("WARNING: DECISION_ENGINE=jev but neither JEV_API_KEY nor an LLM is configured; decision engine disabled")
+	}
+}

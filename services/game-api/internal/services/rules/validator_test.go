@@ -220,3 +220,13 @@ func TestObjectPresenceValidation(t *testing.T) {
 		t.Errorf("expected object not found error, got: %v", result.Errors)
 	}
 }
+
+func TestAllFiveESkillsAreValid(t *testing.T) {
+	for _, skill := range []string{"arcana", "history", "religion", "nature", "insight", "medicine", "survival", "performance", "animal_handling", "acrobatics", "sleight_of_hand"} {
+		plan := &domain.AdjudicationPlan{Check: &domain.CheckRequirement{Ability: "intelligence", Skill: skill, DC: 15}}
+		res := Validate(&domain.Scene{}, &domain.PlayerCharacter{}, &domain.ParsedIntent{}, plan)
+		if res.Adjusted.Check.Skill != skill {
+			t.Errorf("%s was cleared: %v", skill, res.Errors)
+		}
+	}
+}

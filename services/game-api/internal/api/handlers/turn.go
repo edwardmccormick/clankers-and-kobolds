@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -36,6 +37,10 @@ func (h *TurnHandler) Submit(c *gin.Context) {
 		ctx = context.WithValue(ctx, turnservice.BudgetKey, "low")
 	}
 	resp, err := h.orchestrator.SubmitTurn(ctx, req)
+	if errors.Is(err, domain.ErrSceneChanged) {
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

@@ -5,6 +5,7 @@ import { getAuthToken } from "../lib/api";
 import { CharacterBuilder } from "./CharacterBuilder";
 import { AdventureBuilder } from "./AdventureBuilder";
 import { AdventureWizard } from "./AdventureWizard";
+import { RestartButton } from "./RestartButton";
 
 interface Props {
   onSelect: (campaignId: string, characterId: string) => void;
@@ -123,7 +124,7 @@ export function CampaignSelect({ onSelect }: Props) {
   }
 
   return (
-    <div className="h-screen flex flex-col items-center justify-center gap-8 p-8">
+    <div className="min-h-screen flex flex-col items-center justify-center gap-8 p-8">
       <div className="text-center">
         <h1 className="text-2xl font-bold text-[var(--color-text-primary)] mb-2">
           Referee Loop
@@ -184,6 +185,7 @@ export function CampaignSelect({ onSelect }: Props) {
                   >
                     + New Character
                   </button>
+                  <RestartButton campaignId={camp.id} onRestarted={loadCampaigns} />
                 </div>
               </div>
             );

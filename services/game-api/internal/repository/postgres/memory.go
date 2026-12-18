@@ -16,6 +16,11 @@ func NewMemoryRepo(pool *pgxpool.Pool) *MemoryRepo {
 	return &MemoryRepo{db: pool}
 }
 
+// currentRun limits memories to the campaign's current run. A memory belongs to
+// its turn's run, even if it was saved after a restart.
+const currentRun = `NOT EXISTS (SELECT 1 FROM campaigns c WHERE c.id = m.campaign_id
+	AND COALESCE((SELECT t.created_at FROM turns t WHERE t.id = m.turn_id), m.created_at) <= c.restarted_at)`
+
 func (r *MemoryRepo) Create(ctx context.Context, m *domain.MemoryEntry) error {
 	return r.db.QueryRow(ctx,
 		`INSERT INTO memory_entries (campaign_id, turn_id, type, content) VALUES ($1, $2, $3, $4) RETURNING id, created_at`,
@@ -34,7 +39,7 @@ func (r *MemoryRepo) CreateMany(ctx context.Context, entries []domain.MemoryEntr
 
 func (r *MemoryRepo) ListByCampaign(ctx context.Context, campaignID string) ([]domain.MemoryEntry, error) {
 	rows, err := r.db.Query(ctx,
-		`SELECT id, campaign_id, turn_id, type, content, created_at FROM memory_entries WHERE campaign_id = $1 ORDER BY created_at ASC`,
+		`SELECT id, campaign_id, turn_id, type, content, created_at FROM memory_entries m WHERE campaign_id = $1 AND `+currentRun+` ORDER BY created_at ASC`,
 		campaignID,
 	)
 	if err != nil {
@@ -55,7 +60,7 @@ func (r *MemoryRepo) ListByCampaign(ctx context.Context, campaignID string) ([]d
 
 func (r *MemoryRepo) ListByType(ctx context.Context, campaignID string, memType string) ([]domain.MemoryEntry, error) {
 	rows, err := r.db.Query(ctx,
-		`SELECT id, campaign_id, turn_id, type, content, created_at FROM memory_entries WHERE campaign_id = $1 AND type = $2 ORDER BY created_at ASC`,
+		`SELECT id, campaign_id, turn_id, type, content, created_at FROM memory_entries m WHERE campaign_id = $1 AND type = $2 AND `+currentRun+` ORDER BY created_at ASC`,
 		campaignID, memType,
 	)
 	if err != nil {

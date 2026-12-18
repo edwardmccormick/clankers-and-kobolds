@@ -8,7 +8,7 @@ import (
 
 type ValidationResult struct {
 	Valid    bool
-	Errors  []string
+	Errors   []string
 	Adjusted *domain.AdjudicationPlan
 }
 
@@ -49,11 +49,8 @@ func Validate(scene *domain.Scene, character *domain.PlayerCharacter, intent *do
 			errors = append(errors, fmt.Sprintf("DC clamped to valid range: %d", plan.Check.DC))
 		}
 
-		validSkills := map[string]bool{
-			"athletics": true, "stealth": true, "perception": true, "investigation": true,
-			"persuasion": true, "deception": true, "intimidation": true, "lore": true,
-		}
-		if plan.Check.Skill != "" && !validSkills[plan.Check.Skill] {
+		// All 18 5e skills, plus legacy "lore" from the original prompt.
+		if plan.Check.Skill != "" && plan.Check.Skill != "lore" && !domain.IsValidSkill(domain.SkillName(plan.Check.Skill)) {
 			errors = append(errors, fmt.Sprintf("invalid skill %q, clearing", plan.Check.Skill))
 			plan.Check.Skill = ""
 		}
