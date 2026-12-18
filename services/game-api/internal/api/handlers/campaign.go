@@ -54,3 +54,24 @@ func (h *CampaignHandler) Get(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, campaign)
 }
+
+// Restart puts the adventure back to the beginning for every character in it.
+func (h *CampaignHandler) Restart(c *gin.Context) {
+	ctx := c.Request.Context()
+	campaign, err := h.repo.Get(ctx, c.Param("campaignId"))
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "campaign not found"})
+		return
+	}
+	if campaign.UserID != "" {
+		if user := middleware.GetUser(c); user == nil || user.ID != campaign.UserID {
+			c.JSON(http.StatusForbidden, gin.H{"error": "only the campaign's owner can restart it"})
+			return
+		}
+	}
+	if err := h.repo.Restart(ctx, campaign.ID); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.Status(http.StatusNoContent)
+}

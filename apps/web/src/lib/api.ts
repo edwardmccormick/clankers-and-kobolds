@@ -411,6 +411,13 @@ export const api = {
   createCharacter: (campaignId: string, char: Omit<PlayerCharacter, "id" | "campaignId">) =>
     postJSON<PlayerCharacter>(`/campaigns/${campaignId}/characters`, char),
   getCampaign: (id: string) => fetchJSON<Campaign>(`/campaigns/${id}`),
+  restartCampaign: async (id: string): Promise<void> => {
+    const res = await fetch(`${API_BASE}/campaigns/${id}/restart`, { method: "POST", headers: authHeaders() });
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      throw new Error(body?.error ?? `API error: ${res.status}`);
+    }
+  },
   getCharacters: (campaignId: string) =>
     fetchJSON<PlayerCharacter[]>(`/campaigns/${campaignId}/characters`),
   getCharacter: (id: string) => fetchJSON<PlayerCharacter>(`/characters/${id}`),

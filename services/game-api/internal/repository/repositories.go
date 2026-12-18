@@ -10,6 +10,8 @@ type CampaignRepo interface {
 	Create(ctx context.Context, c *domain.Campaign) error
 	Get(ctx context.Context, id string) (*domain.Campaign, error)
 	List(ctx context.Context) ([]domain.Campaign, error)
+	// Restart puts the world and every character back to how they started.
+	Restart(ctx context.Context, id string) error
 }
 
 type CharacterRepo interface {

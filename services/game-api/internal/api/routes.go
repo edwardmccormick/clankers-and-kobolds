@@ -254,6 +254,7 @@ func SetupRouter(pool *pgxpool.Pool, cfg config.Config) *gin.Engine {
 		api.GET("/campaigns", optionalAuth, campaignH.List)
 		api.POST("/campaigns", optionalAuth, campaignH.Create)
 		api.GET("/campaigns/:campaignId", campaignH.Get)
+		api.POST("/campaigns/:campaignId/restart", optionalAuth, campaignH.Restart)
 		api.POST("/modules/import", optionalAuth, moduleH.Import)
 		api.POST("/modules/generate", optionalAuth, adventureGenH.Generate)
 

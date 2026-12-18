@@ -19,6 +19,7 @@ interface Props {
   sceneId: string;
   showDebug?: boolean;
   onTurnSubmitted?: () => void;
+  onBusyChange?: (busy: boolean) => void;
   campaign?: Campaign | null;
   scene?: Scene | null;
   character?: PlayerCharacter | null;
@@ -30,6 +31,7 @@ export function ChatPanel({
   sceneId,
   showDebug = false,
   onTurnSubmitted,
+  onBusyChange,
   campaign,
   scene,
   character,
@@ -54,6 +56,10 @@ export function ChatPanel({
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [messages]);
+
+  useEffect(() => {
+    onBusyChange?.(submitting);
+  }, [submitting, onBusyChange]);
 
   const hasAskOnly = ask.trim() && !say.trim() && !doAction.trim();
   const hasTurnInput = say.trim() || doAction.trim();

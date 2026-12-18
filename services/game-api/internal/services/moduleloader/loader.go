@@ -120,6 +120,12 @@ func (l *Loader) Import(ctx context.Context, mod *domain.Module) (*ImportResult,
 		}
 	}
 
+	// Scenes start with their exits resolved: refresh the snapshot that
+	// "restart adventure" returns to (migration 011 took it at insert).
+	if _, err := tx.Exec(ctx, `UPDATE scenes s SET initial = to_jsonb(s) - 'initial' WHERE campaign_id = $1`, campaign.ID); err != nil {
+		return nil, fmt.Errorf("snapshot scenes: %w", err)
+	}
+
 	// Pass 4: create entities and objects
 	for _, ms := range mod.Scenes {
 		sceneID := sceneSlugToID[ms.Slug]

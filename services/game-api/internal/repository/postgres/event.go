@@ -49,12 +49,14 @@ func (r *EventRepo) AppendMany(ctx context.Context, turnID string, events []doma
 	return nil
 }
 
+// ListByCampaign returns the current run's events (since the last restart).
 func (r *EventRepo) ListByCampaign(ctx context.Context, campaignID string) ([]domain.GameEvent, error) {
 	rows, err := r.db.Query(ctx,
 		`SELECT e.id, e.turn_id, e.type, e.payload, e.created_at
 		 FROM game_events e
 		 JOIN turns t ON t.id = e.turn_id
-		 WHERE t.campaign_id = $1
+		 JOIN campaigns c ON c.id = t.campaign_id
+		 WHERE t.campaign_id = $1 AND (c.restarted_at IS NULL OR t.created_at > c.restarted_at)
 		 ORDER BY e.created_at ASC`, campaignID,
 	)
 	if err != nil {

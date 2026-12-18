@@ -33,12 +33,14 @@ func (r *MessageRepo) CreateMany(ctx context.Context, msgs []domain.GameMessage)
 	return nil
 }
 
+// ListByCampaign returns the current run's messages (since the last restart).
 func (r *MessageRepo) ListByCampaign(ctx context.Context, campaignID string) ([]domain.GameMessage, error) {
 	rows, err := r.db.Query(ctx,
 		`SELECT m.id, m.turn_id, m.speaker, m.speaker_name, m.entity_id, m.content, m.visibility, m.created_at
 		 FROM messages m
 		 JOIN turns t ON t.id = m.turn_id
-		 WHERE t.campaign_id = $1
+		 JOIN campaigns c ON c.id = t.campaign_id
+		 WHERE t.campaign_id = $1 AND (c.restarted_at IS NULL OR t.created_at > c.restarted_at)
 		 ORDER BY m.created_at ASC`, campaignID,
 	)
 	if err != nil {

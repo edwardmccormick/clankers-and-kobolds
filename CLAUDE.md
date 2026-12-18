@@ -29,6 +29,12 @@ npm run dev
 docker compose up -d postgres
 ```
 
+Migrations (Goose, run by hand after pulling; needed before starting the API):
+```
+cd services/game-api
+goose -dir internal/db/migrations postgres "postgres://referee:referee@localhost:5432/referee_loop?sslmode=disable" up
+```
+
 ## Stack decisions
 - **Frontend:** React + Vite (not Next.js), TypeScript, Tailwind CSS
 - **Backend:** Go + Gin (not Chi/Echo)

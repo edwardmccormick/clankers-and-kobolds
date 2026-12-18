@@ -9,6 +9,7 @@ import { EntitiesPanel } from "./components/EntitiesPanel";
 import { ChatPanel } from "./components/ChatPanel";
 import { DebugPanel } from "./components/DebugPanel";
 import { DevToolsPanel } from "./components/DevToolsPanel";
+import { RestartButton } from "./components/RestartButton";
 import { useGameState } from "./lib/useGameState";
 import { useAuth } from "./lib/useAuth";
 import type { AuthUser } from "./lib/api";
@@ -17,18 +18,21 @@ function GameView({
   campaignId,
   characterId,
   onBack,
+  onRestarted,
   user,
   onLogout,
 }: {
   campaignId: string;
   characterId: string;
   onBack: () => void;
+  onRestarted: () => void;
   user: AuthUser | null;
   onLogout: () => void;
 }) {
   const { campaign, character, scene, loading, error, refreshAfterTurn } =
     useGameState(campaignId, characterId);
   const [showDebug, setShowDebug] = useState(false);
+  const [turnBusy, setTurnBusy] = useState(false);
   const [debugTab, setDebugTab] = useState<"log" | "tools">("tools");
 
   if (loading) {
@@ -87,6 +91,8 @@ function GameView({
               Logout
             </button>
           )}
+          {/* Not during a turn: it would finish into the restarted world. */}
+          <RestartButton campaignId={campaignId} onRestarted={onRestarted} disabled={turnBusy} />
           <button
             onClick={() => setShowDebug(!showDebug)}
             className={`text-xs px-3 py-1 rounded border ${showDebug ? "border-[var(--color-accent)] text-[var(--color-accent)]" : "border-[var(--color-border)] text-[var(--color-text-muted)]"}`}
@@ -143,6 +149,7 @@ function GameView({
               sceneId={scene.id}
               showDebug={showDebug}
               onTurnSubmitted={refreshAfterTurn}
+              onBusyChange={setTurnBusy}
               campaign={campaign}
               scene={scene}
               character={character}
@@ -191,6 +198,7 @@ function GameView({
 function App() {
   const { user, loading, error, login, register, logout } = useAuth();
   const [guest, setGuest] = useState(false);
+  const [run, setRun] = useState(0); // a new key reloads every panel after a restart
   const [selected, setSelected] = useState<{
     campaignId: string;
     characterId: string;
@@ -232,9 +240,11 @@ function App() {
 
   return (
     <GameView
+      key={run}
       campaignId={selected.campaignId}
       characterId={selected.characterId}
       onBack={() => setSelected(null)}
+      onRestarted={() => setRun((n) => n + 1)}
       user={user}
       onLogout={() => {
         logout();

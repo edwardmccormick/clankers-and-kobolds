@@ -94,9 +94,14 @@ func (r *SceneRepo) Get(ctx context.Context, id string) (*domain.Scene, error) {
 	return s, nil
 }
 
+// startingScene is where campaign $1 opens: the scene its first character
+// started in.
+const startingScene = `(SELECT initial->>'scene_id' FROM characters WHERE campaign_id = $1 ORDER BY created_at, id LIMIT 1)`
+
+// ListByCampaign lists the opening scene first, then the rest by title.
 func (r *SceneRepo) ListByCampaign(ctx context.Context, campaignID string) ([]domain.Scene, error) {
 	rows, err := r.db.Query(ctx,
-		`SELECT id, campaign_id, title, summary FROM scenes WHERE campaign_id = $1 ORDER BY title`, campaignID,
+		`SELECT id, campaign_id, title, summary FROM scenes WHERE campaign_id = $1 ORDER BY (id = `+startingScene+`) DESC NULLS LAST, title`, campaignID,
 	)
 	if err != nil {
 		return nil, err
