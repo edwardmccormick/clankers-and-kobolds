@@ -33,7 +33,8 @@ docker compose up -d postgres
 - **Frontend:** React + Vite (not Next.js), TypeScript, Tailwind CSS
 - **Backend:** Go + Gin (not Chi/Echo)
 - **Database:** Postgres 16 + pgx, Goose for migrations
-- **LLM:** OpenAI initially, via provider interface for swappability
+- **LLM:** OpenAI initially, via provider interface for swappability (narration/dialogue only)
+- **Decisions:** Jev (`jev-1.16.0`, TypeSafe AI) classifies intent and difficulty; Go adjudicates. See `decision-engine-jev.md`
 - **Architecture:** Modular monolith, not microservices
 
 ## Code conventions

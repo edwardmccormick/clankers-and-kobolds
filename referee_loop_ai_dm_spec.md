@@ -661,6 +661,8 @@ NPC example:
 
 ## LLM Call Sequence
 
+> **Superseded for intent + adjudication (2026-12-17):** calls 1 and 2 below are replaced by the Jev decision model plus deterministic Go adjudication. See [decision-engine-jev.md](decision-engine-jev.md). The legacy path remains behind `DECISION_ENGINE=legacy` until playtest sign-off.
+
 Use multiple narrow LLM calls rather than one giant prompt.
 
 ### 1. Intent Parser
