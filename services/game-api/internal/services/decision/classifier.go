@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/domain"
 )
@@ -184,6 +185,15 @@ func namesPlace(ts []domain.IntentTarget) bool {
 	return slices.ContainsFunc(ts, func(t domain.IntentTarget) bool { return t.EntityID == "" && (t.Name != "" || t.ObjectID != "") })
 }
 
+// containsWords reports whether phrase appears in s as a run of whole words.
+func containsWords(s, phrase string) bool {
+	words := func(s string) string {
+		return " " + strings.Join(strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }), " ") + " "
+	}
+	p := words(phrase)
+	return strings.TrimSpace(p) != "" && strings.Contains(words(s), p)
+}
+
 // matchDestination finds where the player is going, strongest match first. A
 // spot in the room beats an exit that merely mentions it ("stairs behind the
 // altar"), since taking an exit by mistake leaves the scene.
@@ -216,7 +226,7 @@ func matchDestination(scene *domain.Scene, ts []domain.IntentTarget) string {
 	})
 	if dest == "" {
 		dest = exit(func(x domain.SceneExit, name string) bool {
-			return slices.Contains(strings.Fields(name), strings.ToLower(x.Direction))
+			return containsWords(name, strings.ToLower(x.Direction))
 		})
 	}
 	if dest == "" {

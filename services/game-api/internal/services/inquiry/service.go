@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tedmccormick/referee-loop/services/game-api/internal/campaignlock"
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/domain"
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/repository"
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/services/llm"
@@ -68,6 +69,12 @@ func NewService(router llm.ModelRouter, turnRepo repository.TurnRepo, memoryRepo
 }
 
 func (s *Service) Ask(ctx context.Context, req domain.SubmitDMInquiryRequest) (*domain.SubmitDMInquiryResponse, error) {
+	release, err := campaignlock.Acquire(ctx, req.CampaignID)
+	if err != nil {
+		return nil, fmt.Errorf("wait for campaign: %w", err)
+	}
+	defer release()
+
 	scene, err := s.sceneRepo.Get(ctx, req.SceneID)
 	if err != nil {
 		return nil, fmt.Errorf("load scene: %w", err)

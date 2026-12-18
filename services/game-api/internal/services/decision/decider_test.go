@@ -391,12 +391,14 @@ func TestMatchDestinationPrefersZonesOverExitsThatMentionThem(t *testing.T) {
 		Exits: []domain.SceneExit{
 			{Direction: "Down", Description: "Narrow stairs behind the altar"},
 			{Direction: "Up", Description: "A ladder to the belfry"},
+			{Direction: "Side door", Description: "Into the yard"},
 		},
 		Zones: []domain.SceneZone{{ID: "z_altar", Name: "Behind the Altar"}, {ID: "z_cup", Name: "Cupboard"}},
 	}
 	for name, want := range map[string]string{
 		"Altar": "zone:z_altar", "cupboard": "zone:z_cup", "behind the altar": "zone:z_altar",
 		"down": "exit:Down", "up the ladder": "exit:Up", "belfry": "exit:Up", "moon": OptUnclear,
+		"through the side door.": "exit:Side door",
 	} {
 		if got := matchDestination(s, []domain.IntentTarget{{Name: name}}); got != want {
 			t.Errorf("%q: got %q, want %q", name, got, want)

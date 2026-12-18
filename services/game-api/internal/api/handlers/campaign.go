@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/api/middleware"
+	"github.com/tedmccormick/referee-loop/services/game-api/internal/campaignlock"
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/domain"
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/repository"
 )
@@ -69,6 +70,13 @@ func (h *CampaignHandler) Restart(c *gin.Context) {
 			return
 		}
 	}
+	// A turn still resolving would save its old state over the fresh world.
+	release, err := campaignlock.Acquire(ctx, campaign.ID)
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "a turn is still being resolved, try again"})
+		return
+	}
+	defer release()
 	if err := h.repo.Restart(ctx, campaign.ID); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

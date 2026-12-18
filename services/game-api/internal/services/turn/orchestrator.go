@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tedmccormick/referee-loop/services/game-api/internal/campaignlock"
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/domain"
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/repository"
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/services/adjudication"
@@ -70,6 +71,12 @@ func modelTag(m llm.ModelInfo) string {
 }
 
 func (o *Orchestrator) SubmitTurn(ctx context.Context, req domain.SubmitTurnRequest) (*domain.SubmitTurnResponse, error) {
+	release, err := campaignlock.Acquire(ctx, req.CampaignID)
+	if err != nil {
+		return nil, fmt.Errorf("wait for campaign: %w", err)
+	}
+	defer release()
+
 	// 1. Create turn record
 	t, err := o.TurnRepo.Create(ctx, req)
 	if err != nil {
