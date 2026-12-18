@@ -13,8 +13,8 @@ func scene(inCombat bool) *domain.Scene {
 		ID:    "scene_ledge",
 		Zones: []domain.SceneZone{{ID: "zone_ledge", Name: "Ledge"}, {ID: "zone_cave", Name: "Cave Mouth"}},
 		Entities: []domain.Entity{
-			{ID: "kobold_1", Name: "Kobold", Kind: domain.EntityEnemy, Disposition: domain.DispositionHostile, Visible: true, Stats: &domain.MinimalStats{AC: 12}},
-			{ID: "guard", Name: "Guard", Kind: domain.EntityNPC, Disposition: domain.DispositionSuspicious, Visible: true},
+			{ID: "kobold_1", Name: "Kobold", Kind: domain.EntityEnemy, Disposition: domain.DispositionHostile, Visible: true, KnownToPlayer: true, Stats: &domain.MinimalStats{AC: 12}},
+			{ID: "guard", Name: "Guard", Kind: domain.EntityNPC, Disposition: domain.DispositionSuspicious, Visible: true, KnownToPlayer: true},
 		},
 		Objects: []domain.SceneObject{{ID: "obj_rope", Name: "Frayed Rope"}},
 		Exits: []domain.SceneExit{
@@ -477,5 +477,29 @@ func TestLockedExitAlsoResolvesLast(t *testing.T) {
 	steps := Adjudicate(dec, scene(false), rogue(), nil).Steps
 	if steps[0].Name != d.StepMain || steps[1].Name != d.StepMove || steps[1].Plan.ActionPossible {
 		t.Errorf("try the door first, then discover it's locked: %v then %v", steps[0].Name, steps[1].Name)
+	}
+}
+
+func TestExitWithoutTargetIsImpossible(t *testing.T) {
+	s := scene(false)
+	s.Exits = []domain.SceneExit{{Direction: "west", Description: "into the storm"}}
+	dec := &d.TurnDecision{Structure: structure(d.ActNone), Steps: []d.StepDetail{{Step: d.StepMove, Action: "move", Target: pick("exit:west", 0.9)}}}
+	if p := Adjudicate(dec, s, rogue(), nil).Steps[0].Plan; p.ActionPossible || len(p.StateChanges) != 0 {
+		t.Errorf("an exit to nowhere can't be taken: %+v", p)
+	}
+}
+
+func TestContractOnlyGovernsRelatedChecks(t *testing.T) {
+	contracts := []domain.DMContract{{Active: true, ProposedChecks: []domain.ProposedCheck{{Ability: "wisdom", Skill: "perception", DC: 12}}}}
+	force := d.StepDetail{Step: d.StepMain, Action: d.ActUtilize, Target: pick("obj_rope", 0.9), Skill: pick("strength", 0.9), NeedsRoll: yes(), Difficulty: lvl(3)}
+	dec := &d.TurnDecision{Structure: structure(d.ActUtilize), Steps: []d.StepDetail{force}}
+	if c := Adjudicate(dec, scene(false), rogue(), contracts).Steps[0].Plan.Check; c.Ability != "strength" || c.DC != 20 {
+		t.Errorf("a perception promise must not govern forcing a door: %+v", c)
+	}
+
+	look := d.StepDetail{Step: d.StepMain, Action: d.ActSearch, Target: pick("none", 0.9), Skill: pick("perception", 0.9), NeedsRoll: no()}
+	dec = &d.TurnDecision{Structure: structure(d.ActSearch), Steps: []d.StepDetail{look}}
+	if c := Adjudicate(dec, scene(false), rogue(), contracts).Steps[0].Plan.Check; c == nil || c.DC != 12 {
+		t.Errorf("a promised check is rolled even if Jev wouldn't: %+v", c)
 	}
 }

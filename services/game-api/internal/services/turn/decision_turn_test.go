@@ -9,6 +9,8 @@ import (
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/domain"
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/services/decision"
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/services/decision/adjudicate"
+	"github.com/tedmccormick/referee-loop/services/game-api/internal/services/llm"
+	"github.com/tedmccormick/referee-loop/services/game-api/internal/services/narration"
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/services/state"
 )
 
@@ -50,7 +52,7 @@ var (
 
 func decisionScene() *domain.Scene {
 	s := testSceneUnlockedDoor()
-	s.Entities = []domain.Entity{{ID: "guard", Name: "Gate Guard", Kind: domain.EntityNPC, Disposition: domain.DispositionSuspicious, Visible: true}}
+	s.Entities = []domain.Entity{{ID: "guard", Name: "Gate Guard", Kind: domain.EntityNPC, Disposition: domain.DispositionSuspicious, Visible: true, KnownToPlayer: true}}
 	s.Exits = []domain.SceneExit{{Direction: "east", TargetSceneID: "scene_market", Description: "to the market"}}
 	return s
 }
@@ -228,4 +230,38 @@ func TestDecisionTurnLeavingTheSceneResolvesLast(t *testing.T) {
 	if shove < 0 || talk < 0 || move < 0 || !(shove < move && talk < move) {
 		t.Errorf("everything done on the way out resolves before leaving; got %q", summary)
 	}
+}
+
+func TestDescribeResultOmitsDCForAttacks(t *testing.T) {
+	st := &adjudicate.Step{Name: decision.StepMain, Action: "attack", Intent: &domain.ParsedIntent{},
+		Plan: &domain.AdjudicationPlan{Resolution: domain.ResolutionAttackRoll, Check: &domain.CheckRequirement{DC: 5}}}
+	if s := describeResult(decisionScene(), st, &state.Outcome{Roll: &domain.RollEvent{Total: 12}}); strings.Contains(s, "DC") {
+		t.Errorf("attacks roll against AC, not DC: %q", s)
+	}
+}
+
+type cannedRouter struct{ prompts []string }
+
+func (c *cannedRouter) Complete(_ context.Context, r llm.ModelRequest) (*llm.ModelResponse, error) {
+	c.prompts = append(c.prompts, r.Prompt)
+	return &llm.ModelResponse{Text: `{"messages":[]}`}, nil
+}
+
+func TestFailedSearchTellsNarratorToFailForward(t *testing.T) {
+	dec := &scriptedDecider{dec: decision.TurnDecision{Source: "jev", Structure: structureFor(decision.ActSearch), Steps: []decision.StepDetail{
+		{Step: decision.StepMain, Action: decision.ActSearch, Target: p("none", 0.9), Skill: p("perception", 0.9), NeedsRoll: yesFlag, Difficulty: decision.Level{Value: 5, Asked: true}},
+	}}}
+	for i := 0; i < 50; i++ { // DC 30: only a natural 20 succeeds
+		o, _, _, _ := decisionOrchestrator(dec, decisionScene())
+		router := &cannedRouter{}
+		o.Narrator = narration.NewNarrator(router)
+		resp := submit(t, o, "", "I search the altar")
+		if hasMessage(resp, domain.SpeakerDice, "Failure") {
+			if !strings.Contains(router.prompts[0], "failed forward") {
+				t.Errorf("fail-forward guidance missing: %s", router.prompts[0])
+			}
+			return
+		}
+	}
+	t.Fatal("no failed roll in 50 tries")
 }

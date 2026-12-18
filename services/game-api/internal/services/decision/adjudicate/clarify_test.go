@@ -125,3 +125,11 @@ func TestCombatAsksJustMoveOrDisengage(t *testing.T) {
 		t.Errorf("in combat the difference matters (opportunity attacks): %+v", c)
 	}
 }
+
+func TestClassifierQuestionIsAsked(t *testing.T) {
+	ts := structure(d.ActAttack)
+	ts.ClarifyQuestion = "Which one?"
+	if c := DefaultPolicy().AfterPass1(ts, scene(true)); c == nil || c.Question != "Which one?" || c.UseLLM {
+		t.Errorf("got %+v", c)
+	}
+}

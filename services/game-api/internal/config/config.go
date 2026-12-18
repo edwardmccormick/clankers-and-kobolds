@@ -1,7 +1,9 @@
 package config
 
 import (
+	"log"
 	"os"
+	"strings"
 
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/services/llm"
 )
@@ -49,10 +51,14 @@ func Load() Config {
 }
 
 // decisionEngine reads DECISION_ENGINE, defaulting to "jev" when a Jev key
-// is present and "legacy" otherwise.
+// is present and "legacy" otherwise. Unrecognized values get the default.
 func decisionEngine() string {
-	if v := os.Getenv("DECISION_ENGINE"); v != "" {
+	switch v := strings.ToLower(strings.TrimSpace(os.Getenv("DECISION_ENGINE"))); v {
+	case "jev", "legacy":
 		return v
+	case "":
+	default:
+		log.Printf("WARNING: unknown DECISION_ENGINE %q (want jev or legacy), using the default", v)
 	}
 	if os.Getenv("JEV_API_KEY") != "" {
 		return "jev"

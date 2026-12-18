@@ -152,6 +152,14 @@ func (o *Orchestrator) submitDecisionTurn(ctx context.Context, t *domain.Turn, t
 		}
 		allStateEvents = append(allStateEvents, stateEvents...)
 		_ = o.EventRepo.AppendMany(ctx, t.ID, stateEvents)
+		if st.ViaExit && !sceneChanged(stateEvents) {
+			// The destination couldn't be loaded: the player is still here.
+			outcome.Success = false
+			allMessages = append(allMessages, domain.GameMessage{
+				TurnID: t.ID, Speaker: domain.SpeakerRules, SpeakerName: "Rules",
+				Content: "You can't go that way right now.", Visibility: domain.VisibilityPlayer, CreatedAt: time.Now(),
+			})
+		}
 
 		if st.Plan.Resolution == domain.ResolutionAttackRoll && outcome.Success {
 			dmgRolls, dmgEvents, dmgMsgs := o.applyAttackDamage(ctx, t.ID, scene, st.Intent)
@@ -168,6 +176,9 @@ func (o *Orchestrator) submitDecisionTurn(ctx context.Context, t *domain.Turn, t
 		}
 
 		stepResults = append(stepResults, describeResult(scene, st, outcome))
+		if !outcome.Success && isInvestigation(st.Action) {
+			guidance = append(guidance, fmt.Sprintf("The %s failed forward: if it would reveal a clue the adventure needs, reveal it at a cost or incompletely. Never say the player finds nothing when a critical clue is here. Otherwise it turns up nothing new.", stepLabel(scene, st)))
+		}
 		if st.Passive {
 			guidance = append(guidance, fmt.Sprintf("The %s is passive: describe only what is obvious, reveal nothing hidden.", st.Name))
 		}
@@ -285,10 +296,19 @@ func describeResult(scene *domain.Scene, st *adjudicate.Step, out *state.Outcome
 		verdict = "success"
 	}
 	s := fmt.Sprintf("%s: %s via %s", stepLabel(scene, st), verdict, st.Plan.Resolution)
-	if out.Roll != nil && st.Plan.Check != nil {
+	// Attack plans carry no DC (the roll is against the target's AC).
+	if out.Roll != nil && st.Plan.Check != nil && st.Plan.Resolution != domain.ResolutionAttackRoll {
 		s += fmt.Sprintf(" (rolled %d vs DC %d)", out.Roll.Total, st.Plan.Check.DC)
 	}
 	return s
+}
+
+func isInvestigation(action string) bool {
+	switch action {
+	case decision.ActSearch, decision.ActStudy, "look", "recall":
+		return true
+	}
+	return false
 }
 
 // stepLabel names a step and its target, e.g. "main attack targeting Kobold".

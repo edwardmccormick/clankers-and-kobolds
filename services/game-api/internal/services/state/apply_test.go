@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/domain"
@@ -100,5 +101,41 @@ func TestApplyZoneCreatedWithTagsThenAssigned(t *testing.T) {
 	}
 	if scenes.updated == 0 {
 		t.Error("scene should be persisted")
+	}
+}
+
+func (f *fakeScenes) Get(_ context.Context, id string) (*domain.Scene, error) {
+	if id == "scene_crypt" {
+		return &domain.Scene{ID: id}, nil
+	}
+	return nil, errors.New("not found")
+}
+
+func TestNewZoneBeatsOlderSimilarNameAndLinksBothWays(t *testing.T) {
+	m, _, _, _ := newTestMutator()
+	scene := &domain.Scene{ID: "s1", Zones: []domain.SceneZone{{ID: "zone_altar", Name: "Altar"}}}
+	pc := &domain.PlayerCharacter{ID: "pc_1", Position: domain.CharacterPosition{ZoneID: "zone_altar"}}
+	apply(t, m, scene, pc,
+		domain.StateChange{Type: "zone_created", Field: "zone_altar", NewValue: map[string]any{"name": "Behind The Altar"}},
+		domain.StateChange{Type: "zone_assigned", TargetID: "player", NewValue: "Behind The Altar"},
+	)
+	created := scene.Zones[1].ID
+	if pc.Position.ZoneID != created {
+		t.Errorf("player in %q, want the new zone %q", pc.Position.ZoneID, created)
+	}
+	if adj := scene.Zones[0].AdjacentZoneIDs; len(adj) != 1 || adj[0] != created {
+		t.Errorf("old zone should link to the new one: %v", adj)
+	}
+}
+
+func TestFailedSceneChangeEmitsNoEvent(t *testing.T) {
+	m, _, _, _ := newTestMutator()
+	scene := &domain.Scene{ID: "s1", Exits: []domain.SceneExit{{Direction: "west"}, {Direction: "down", TargetSceneID: "scene_crypt"}}}
+	for _, target := range []string{"", "scene_deleted"} {
+		pc := &domain.PlayerCharacter{ID: "pc_1", Position: domain.CharacterPosition{SceneID: "s1"}}
+		evs := apply(t, m, scene, pc, domain.StateChange{Type: "scene_changed", TargetID: "player", Field: "sceneId", NewValue: target})
+		if len(evs) != 0 || pc.Position.SceneID != "s1" {
+			t.Errorf("target %q: events %+v, player in %q", target, evs, pc.Position.SceneID)
+		}
 	}
 }

@@ -228,9 +228,12 @@ type JevClient struct {
 	Model      string
 	HTTP       *http.Client
 	MaxRetries int
-	Costs      CostRecorder
-	Now        func() time.Time
-	Sleep      func(context.Context, time.Duration) error
+	// Budget bounds one Ask including retries, so an outage reaches the
+	// fallback while the player is still waiting.
+	Budget time.Duration
+	Costs  CostRecorder
+	Now    func() time.Time
+	Sleep  func(context.Context, time.Duration) error
 }
 
 func NewJevClient(apiKey, model, baseURL string, costs CostRecorder) *JevClient {
@@ -244,8 +247,9 @@ func NewJevClient(apiKey, model, baseURL string, costs CostRecorder) *JevClient 
 		BaseURL:    strings.TrimRight(baseURL, "/"),
 		APIKey:     apiKey,
 		Model:      model,
-		HTTP:       &http.Client{Timeout: 10 * time.Second},
+		HTTP:       &http.Client{Timeout: 3 * time.Second},
 		MaxRetries: 3,
+		Budget:     8 * time.Second,
 		Costs:      costs,
 		Now:        time.Now,
 		Sleep:      sleepCtx,
@@ -264,7 +268,8 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 }
 
 // Ask sends the request, filling in Model if empty, retrying 429/529/5xx and
-// transport errors with exponential backoff (honoring Retry-After).
+// transport errors with exponential backoff (honoring Retry-After) within
+// Budget. A wait that would overrun the budget fails at once.
 func (c *JevClient) Ask(ctx context.Context, req Request) (*Response, error) {
 	if req.Model == "" {
 		req.Model = c.Model
@@ -275,11 +280,17 @@ func (c *JevClient) Ask(ctx context.Context, req Request) (*Response, error) {
 	}
 
 	start := c.Now()
+	askCtx := ctx
+	if c.Budget > 0 {
+		var cancel context.CancelFunc
+		askCtx, cancel = context.WithTimeout(ctx, c.Budget)
+		defer cancel()
+	}
 	var resp *Response
 	var lastErr error
 	for attempt := 0; attempt <= c.MaxRetries; attempt++ {
 		var retryAfter time.Duration
-		resp, retryAfter, lastErr = c.do(ctx, body)
+		resp, retryAfter, lastErr = c.do(askCtx, body)
 		if lastErr == nil {
 			break
 		}
@@ -287,11 +298,14 @@ func (c *JevClient) Ask(ctx context.Context, req Request) (*Response, error) {
 		if errors.As(lastErr, &apiErr) && !apiErr.Retryable() {
 			break
 		}
-		if ctx.Err() != nil || attempt == c.MaxRetries {
+		if askCtx.Err() != nil || attempt == c.MaxRetries {
 			break
 		}
 		wait := max(time.Duration(250<<attempt)*time.Millisecond, retryAfter)
-		if err := c.Sleep(ctx, wait); err != nil {
+		if deadline, ok := askCtx.Deadline(); ok && time.Until(deadline) <= wait {
+			break
+		}
+		if err := c.Sleep(askCtx, wait); err != nil {
 			lastErr = err
 			break
 		}

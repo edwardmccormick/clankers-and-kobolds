@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tedmccormick/referee-loop/services/game-api/internal/db"
@@ -125,7 +126,31 @@ func (r *SceneRepo) Update(ctx context.Context, s *domain.Scene) error {
 		`UPDATE scenes SET sensory=$1, exits=$2, clocks=$3, hidden_facts=$4, visible_facts=$5 WHERE id=$6`,
 		sensoryJSON, exitsJSON, clocksJSON, hiddenJSON, visibleJSON, s.ID,
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	// Zones can be created mid-scene (new positions), which also links them
+	// to existing zones.
+	for _, z := range s.Zones {
+		adj, tags := z.AdjacentZoneIDs, z.Tags
+		if adj == nil {
+			adj = []string{}
+		}
+		if tags == nil {
+			tags = []string{}
+		}
+		adjJSON, _ := json.Marshal(adj)
+		tagsJSON, _ := json.Marshal(tags)
+		if _, err := r.db.Exec(ctx,
+			`INSERT INTO scene_zones (id, scene_id, name, description, adjacent_zone_ids, tags)
+			 VALUES ($1, $2, $3, $4, $5, $6)
+			 ON CONFLICT (id) DO UPDATE SET adjacent_zone_ids = EXCLUDED.adjacent_zone_ids`,
+			z.ID, s.ID, z.Name, z.Description, adjJSON, tagsJSON,
+		); err != nil {
+			return fmt.Errorf("save zone %s: %w", z.ID, err)
+		}
+	}
+	return nil
 }
 
 func (r *SceneRepo) getZones(ctx context.Context, sceneID string) ([]domain.SceneZone, error) {

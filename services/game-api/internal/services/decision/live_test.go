@@ -59,10 +59,10 @@ func chapelScene() *domain.Scene {
 		ID: "scene_chapel", Title: "Ruined Chapel", InCombat: true,
 		Zones: []domain.SceneZone{{ID: "zone_pews", Name: "Among the Pews"}, {ID: "zone_altar", Name: "Behind the Altar"}, {ID: "zone_doors", Name: "Near the Doors"}},
 		Entities: []domain.Entity{
-			{ID: "npc_halven", Name: "Sister Halven", Kind: domain.EntityNPC, Disposition: domain.DispositionAfraid, Visible: true},
-			{ID: "npc_boy", Name: "Wounded Village Boy", Kind: domain.EntityNPC, Disposition: domain.DispositionNeutral, Visible: true},
-			{ID: "enemy_scarf", Name: "Stranger with Red Scarf", Kind: domain.EntityEnemy, Disposition: domain.DispositionHostile, Visible: true},
-			{ID: "enemy_cudgel", Name: "Stranger with Cudgel", Kind: domain.EntityEnemy, Disposition: domain.DispositionHostile, Visible: true},
+			{ID: "npc_halven", Name: "Sister Halven", Kind: domain.EntityNPC, Disposition: domain.DispositionAfraid, Visible: true, KnownToPlayer: true},
+			{ID: "npc_boy", Name: "Wounded Village Boy", Kind: domain.EntityNPC, Disposition: domain.DispositionNeutral, Visible: true, KnownToPlayer: true},
+			{ID: "enemy_scarf", Name: "Stranger with Red Scarf", Kind: domain.EntityEnemy, Disposition: domain.DispositionHostile, Visible: true, KnownToPlayer: true},
+			{ID: "enemy_cudgel", Name: "Stranger with Cudgel", Kind: domain.EntityEnemy, Disposition: domain.DispositionHostile, Visible: true, KnownToPlayer: true},
 		},
 		Exits: []domain.SceneExit{
 			{Direction: "Down", TargetSceneID: "scene_stairs", Description: "Narrow stone stairs descending into darkness behind the altar"},

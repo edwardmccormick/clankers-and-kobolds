@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -232,7 +233,7 @@ func (m *Mutator) Apply(ctx context.Context, turnID string, scene *domain.Scene,
 				}
 			}
 			if name, ok := change.NewValue.(string); ok && name != "" {
-				zoneID := fmt.Sprintf("zone_dynamic_%d", time.Now().UnixMilli())
+				zoneID := fmt.Sprintf("zone_dynamic_%d", time.Now().UnixNano())
 				desc := change.Description
 				if desc == "" {
 					desc = fmt.Sprintf("Dynamic position: %s", name)
@@ -249,9 +250,17 @@ func (m *Mutator) Apply(ctx context.Context, turnID string, scene *domain.Scene,
 					AdjacentZoneIDs: adjIDs,
 					Tags:            tags,
 				}
+				// Adjacency is read from either side, so link both ways.
+				for i := range scene.Zones {
+					if scene.Zones[i].ID == change.Field {
+						scene.Zones[i].AdjacentZoneIDs = append(scene.Zones[i].AdjacentZoneIDs, zoneID)
+					}
+				}
 				scene.Zones = append(scene.Zones, newZone)
 				event.After = map[string]any{"zoneId": zoneID, "name": name}
-				_ = m.SceneRepo.Update(ctx, scene)
+				if err := m.SceneRepo.Update(ctx, scene); err != nil {
+					log.Printf("saving new zone %q failed: %v", name, err)
+				}
 			}
 
 		case "zone_assigned":
@@ -279,10 +288,14 @@ func (m *Mutator) Apply(ctx context.Context, turnID string, scene *domain.Scene,
 				if _, err := m.SceneRepo.Get(ctx, resolvedID); err != nil {
 					resolvedID = resolveSceneFromExits(scene, newSceneID)
 				}
+				// No event when the player doesn't actually leave: callers
+				// treat scene_changed as proof they did.
 				if resolvedID == "" {
+					event.After = nil
 					break
 				}
 				if _, err := m.SceneRepo.Get(ctx, resolvedID); err != nil {
+					event.After = nil
 					break
 				}
 				event.Before = map[string]any{"sceneId": character.Position.SceneID, "zoneId": character.Position.ZoneID}
@@ -316,6 +329,13 @@ func resolveZone(scene *domain.Scene, value string) string {
 			return value
 		}
 	}
+	// Exact name beats fuzzy, newest first: "Behind The Altar" must not land
+	// in an older "Altar".
+	for i := len(scene.Zones) - 1; i >= 0; i-- {
+		if strings.EqualFold(scene.Zones[i].Name, value) {
+			return scene.Zones[i].ID
+		}
+	}
 	lower := strings.ToLower(value)
 	for _, z := range scene.Zones {
 		if strings.Contains(lower, strings.ToLower(z.Name)) ||
@@ -327,7 +347,10 @@ func resolveZone(scene *domain.Scene, value string) string {
 }
 
 func resolveSceneFromExits(scene *domain.Scene, llmValue string) string {
-	lower := strings.ToLower(llmValue)
+	lower := strings.ToLower(strings.TrimSpace(llmValue))
+	if lower == "" {
+		return "" // would fuzzy-match every exit
+	}
 	for _, exit := range scene.Exits {
 		if exit.TargetSceneID == "" {
 			continue

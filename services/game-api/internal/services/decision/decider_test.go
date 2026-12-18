@@ -16,9 +16,9 @@ func ledgeScene() *domain.Scene {
 		Title: "Kobold Ledge",
 		Zones: []domain.SceneZone{{ID: "zone_ledge", Name: "Ledge"}, {ID: "zone_cave", Name: "Cave Mouth"}},
 		Entities: []domain.Entity{
-			{ID: "kobold_2", Name: "Kobold Archer", Kind: domain.EntityEnemy, Disposition: domain.DispositionHostile, Visible: true},
-			{ID: "kobold_1", Name: "Kobold", Kind: domain.EntityEnemy, Disposition: domain.DispositionHostile, Visible: true},
-			{ID: "kobold_dead", Name: "Dead Kobold", Kind: domain.EntityEnemy, Disposition: domain.DispositionDead, Visible: true},
+			{ID: "kobold_2", Name: "Kobold Archer", Kind: domain.EntityEnemy, Disposition: domain.DispositionHostile, Visible: true, KnownToPlayer: true},
+			{ID: "kobold_1", Name: "Kobold", Kind: domain.EntityEnemy, Disposition: domain.DispositionHostile, Visible: true, KnownToPlayer: true},
+			{ID: "kobold_dead", Name: "Dead Kobold", Kind: domain.EntityEnemy, Disposition: domain.DispositionDead, Visible: true, KnownToPlayer: true},
 			{ID: "ghost", Name: "Hidden Ghost", Kind: domain.EntityCreature, Visible: false},
 		},
 		Objects:  []domain.SceneObject{{ID: "obj_rope", Name: "Frayed Rope"}},
@@ -336,5 +336,52 @@ func TestPlannedStepsDropsFreeActionsSubsumedByMain(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, []StepName{StepMain, StepLook}) {
 		t.Errorf("study subsumes recalling: %v", got)
+	}
+}
+
+func TestUnknownCreaturesAreNotTargetsOrCombat(t *testing.T) {
+	s := &domain.Scene{Entities: []domain.Entity{{ID: "assassin", Name: "Assassin", Visible: true, Disposition: domain.DispositionHostile}}}
+	if got := names(TargetOptions(s, targetKinds{entities: true})); !reflect.DeepEqual(got, []string{OptNone, OptUnclear}) {
+		t.Errorf("unnoticed creature offered as a target: %v", got)
+	}
+	if InCombat(s) {
+		t.Error("an unnoticed hostile must not start combat")
+	}
+}
+
+type fakeClassifier struct{ r domain.IntentResult }
+
+func (f fakeClassifier) Classify(context.Context, string, string, string, string, string, string, string) (*domain.IntentResult, error) {
+	r := f.r
+	return &r, nil
+}
+
+func TestClassifierDeciderHonorsGate(t *testing.T) {
+	c := &ClassifierDecider{Classifier: fakeClassifier{domain.IntentResult{BasicAction: domain.BasicActionHide, Confidence: 0.3}}}
+	var seen Pick
+	d, _, err := c.Decide(context.Background(), TurnInput{Scene: ledgeScene(), Do: "I hide"}, func(ts TurnStructure) bool { seen = ts.Main; return false })
+	if err != nil || seen.Value != ActHide || seen.Confidence != 0.3 || !d.Partial || len(d.Steps) != 0 {
+		t.Errorf("gate saw %+v, decision %+v, err %v", seen, d, err)
+	}
+}
+
+func TestClassifierTargets(t *testing.T) {
+	in := TurnInput{Scene: ledgeScene()}
+	disengage := domain.DNDActionDisengage
+	d := FromIntentResult(&domain.IntentResult{DNDAction: &disengage, Confidence: 0.9}, in)
+	if d.Steps[0].Target.Value != OptStay || d.Steps[1].Target.Asked {
+		t.Errorf("bare disengage should resolve: %+v", d.Steps)
+	}
+	d = FromIntentResult(&domain.IntentResult{DNDAction: &disengage, Confidence: 0.9, Targets: []domain.IntentTarget{{Name: "rafters"}}}, in)
+	if d.Steps[0].Target.Value != OptUnclear {
+		t.Errorf("an unmatched destination should ask, not stay put: %+v", d.Steps[0].Target)
+	}
+	d = FromIntentResult(&domain.IntentResult{BasicAction: domain.BasicActionAttack, Confidence: 0.9, Targets: []domain.IntentTarget{{EntityID: "made_up"}}}, in)
+	if d.Steps[0].Target.Value != OptUnclear {
+		t.Errorf("made-up target ID should be unclear: %+v", d.Steps[0].Target)
+	}
+	d = FromIntentResult(&domain.IntentResult{BasicAction: domain.BasicActionAttack, Confidence: 0.9, RequiresClarify: true, ClarifyQuestion: "Which one?"}, in)
+	if d.Structure.ClarifyQuestion != "Which one?" || d.Structure.Main.Confidence != 0 {
+		t.Errorf("clarify request dropped: %+v", d.Structure)
 	}
 }

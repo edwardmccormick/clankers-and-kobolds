@@ -28,24 +28,34 @@ func (c *ClassifierDecider) Decide(ctx context.Context, in TurnInput, gate Gate)
 	if err != nil {
 		return nil, nil, err
 	}
-	return FromIntentResult(r, in), nil, nil
+	d := FromIntentResult(r, in)
+	if gate != nil && !gate(d.Structure) {
+		d.Partial, d.Steps = true, nil
+	}
+	return d, nil, nil
 }
 
 // FromIntentResult maps the legacy constrained vocabulary onto a TurnDecision.
 // The classifier's single confidence is applied to every answer.
 func FromIntentResult(r *domain.IntentResult, in TurnInput) *TurnDecision {
 	conf := r.Confidence
+	if r.RequiresClarify {
+		conf = 0 // asks even if the classifier supplied no question
+	}
 	yes := Flag{Yes: true, P: conf, Confidence: conf, Asked: true}
 	no := Flag{Yes: false, P: 1 - conf, Confidence: conf, Asked: true}
 
 	main, attackMode, moving, talking, looking := mapAction(r)
 	ts := TurnStructure{
 		Main:      Pick{Value: main, Confidence: conf, Asked: true},
-		Bonus:     Pick{Value: ActNone, Confidence: conf, Asked: true},
+		Bonus:     Pick{Value: ActNone}, // the classifier has no bonus actions
 		Moving:    no,
 		Talking:   no,
 		Looking:   no,
 		Recalling: no,
+	}
+	if r.RequiresClarify {
+		ts.ClarifyQuestion = strings.TrimSpace(r.ClarifyQuestion)
 	}
 	if moving {
 		ts.Moving = yes
@@ -61,10 +71,16 @@ func FromIntentResult(r *domain.IntentResult, in TurnInput) *TurnDecision {
 	for i := range steps {
 		st := &steps[i]
 		if st.Step == StepMove {
-			st.Target = Pick{Value: matchDestination(in.Scene, r.Targets), Confidence: conf, Asked: true}
+			dest := matchDestination(in.Scene, r.Targets)
+			if dest == OptUnclear && (main == ActDash || main == ActDisengage) && !namesPlace(r.Targets) {
+				dest = OptStay // "I disengage" is complete without a destination
+			}
+			st.Target = Pick{Value: dest, Confidence: conf, Asked: true}
 			continue
 		}
-		st.Target = Pick{Value: firstTarget(r.Targets), Confidence: conf, Asked: true}
+		if k, ok := targetsFor(st.Step, st.Action); ok {
+			st.Target = Pick{Value: firstTarget(TargetOptions(in.Scene, k), r.Targets), Confidence: conf, Asked: true}
+		}
 		if st.Step == StepMain && main == ActAttack {
 			st.AttackMode = Pick{Value: attackMode, Confidence: conf, Asked: true}
 			st.Advantage = Pick{Value: "normal", Confidence: conf, Asked: true}
@@ -145,16 +161,27 @@ func mapAction(r *domain.IntentResult) (main, attackMode string, moving, talking
 	return ActNone, attackMode, false, false, false
 }
 
-func firstTarget(ts []domain.IntentTarget) string {
+// firstTarget returns the first classifier target that is a valid option. IDs
+// come from an LLM, so one that isn't on the list makes the target unclear.
+func firstTarget(valid Options, ts []domain.IntentTarget) string {
+	result := OptNone
 	for _, t := range ts {
-		if t.EntityID != "" {
-			return t.EntityID
-		}
-		if t.ObjectID != "" {
-			return t.ObjectID
+		for _, id := range []string{t.EntityID, t.ObjectID} {
+			if id == "" {
+				continue
+			}
+			if slices.ContainsFunc(valid, func(o Option) bool { return o.Name == id }) {
+				return id
+			}
+			result = OptUnclear
 		}
 	}
-	return OptNone
+	return result
+}
+
+// namesPlace reports whether a target is something other than a creature.
+func namesPlace(ts []domain.IntentTarget) bool {
+	return slices.ContainsFunc(ts, func(t domain.IntentTarget) bool { return t.EntityID == "" && (t.Name != "" || t.ObjectID != "") })
 }
 
 func matchDestination(scene *domain.Scene, ts []domain.IntentTarget) string {

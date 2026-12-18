@@ -146,7 +146,7 @@ Thresholds live in `config/decision.yaml` so they can be tuned from playtest dat
 
 - **`internal/services/decision`**
   - `Decider` interface: `Decide(ctx, Pass1Input) → TurnStructure` and `Detail(ctx, Pass2Input) → StepDetails`.
-  - `JevDecider`: an HTTP client with a 10s timeout and 3 retries with exponential backoff on 429/529, honoring `retry-after`.
+  - `JevDecider`: an HTTP client with a 3s attempt timeout and up to 3 retries with exponential backoff on 429/529/5xx, honoring `retry-after`. Each pass has an 8s total budget, so an outage reaches the fallback quickly.
   - `ClassifierDecider`: an LLM fallback that adapts the existing constrained `intent.Classify` into the same typed answers.
   - `FallbackDecider`: Jev first, the classifier on transport or 5xx errors. Low confidence is **not** a fallback trigger; it goes to clarification.
 - **Cost:** every Jev call writes a `ModelCostEvent`: provider `typesafe`, use case `decision`, model ID, tokens, USD.
@@ -163,7 +163,7 @@ Thresholds live in `config/decision.yaml` so they can be tuned from playtest dat
 Folded into the design after live runs against `jev-1.16.0`:
 
 - **Only intent questions ask the player.** Action, target, destination and attack mode can trigger clarification. Skill, needs-roll, difficulty and advantage are DM judgments and always take Jev's top answer. Otherwise the game would ask players "did you mean medium or hard?".
-- **"In combat" means a visible hostile is present** (or the scene flag is set). That is the same test the combat service uses for enemy turns. The Chapel module never sets the flag.
+- **"In combat" means a visible hostile the player has noticed is present** (or the scene flag is set). The Chapel module never sets the flag.
 - **Movement-flavored actions pool outside combat.** With no action economy, none/dash/disengage/dodge are the same thing, so their probabilities sum. Live data showed "slip out the doors" at none 0.48 / disengage 0.27 / dash 0.25. In combat they stay separate, because just-move vs. Disengage decides opportunity attacks, and the template asks "Did you mean to just move, or to disengage?".
 - **Leaving through an exit resolves last.** That holds even if the exit is locked: you try the door, *then* find it locked. In playtest a shove-then-flee turn left the scene before the shove resolved, and the narrator then described the unresolved shove. Moves within the scene still resolve first. Any step skipped after leaving is reported to the narrator as "not resolved; do not narrate".
 - **No enemy turns in a scene the player just left.** This applies to both engines. Opportunity attacks for leaving melee without Disengage are a follow-up.

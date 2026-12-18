@@ -200,6 +200,10 @@ func moveStep(sd d.StepDetail, scene *domain.Scene, pc *domain.PlayerCharacter) 
 				st.Plan = impossible(fmt.Sprintf("The way %s (%s) is locked.", dir, x.Description))
 				return st
 			}
+			if x.TargetSceneID == "" {
+				st.Plan = impossible(fmt.Sprintf("The way %s (%s) doesn't lead anywhere you can go right now.", dir, x.Description))
+				return st
+			}
 			st.Intent.ActionIntents[0].Description = fmt.Sprintf("leave %s: %s", dir, x.Description)
 			st.Plan = newPlan(domain.ResolutionAutomaticSuccess)
 			st.Plan.StateChanges = []domain.StateChange{{
@@ -332,7 +336,7 @@ func attackPlan(sd d.StepDetail, scene *domain.Scene, target string) *domain.Adj
 
 // checkPlan: a skill check when a roll is needed, otherwise noRoll.
 func checkPlan(sd d.StepDetail, contracts []domain.DMContract, noRoll domain.ResolutionType) *domain.AdjudicationPlan {
-	if !sd.NeedsRoll.Yes {
+	if !needsRoll(sd, contracts) {
 		return newPlan(noRoll)
 	}
 	skill := sd.Skill.Value
@@ -341,7 +345,7 @@ func checkPlan(sd d.StepDetail, contracts []domain.DMContract, noRoll domain.Res
 	if sd.Action == d.ActHide {
 		allowed = []string{"stealth"}
 	}
-	if pc := contractCheck(contracts, allowed); pc != nil {
+	if pc := contractCheck(contracts, allowed, sd.Action, skill); pc != nil {
 		skill = pc.Skill
 		if pc.DC > 0 {
 			dc = pc.DC
@@ -361,15 +365,33 @@ func checkPlan(sd d.StepDetail, contracts []domain.DMContract, noRoll domain.Res
 	return p
 }
 
-// contractCheck returns the first active contract check whose skill this
-// action is allowed to use. DM promises win over Jev's difficulty.
-func contractCheck(contracts []domain.DMContract, allowed []string) *domain.ProposedCheck {
+// needsRoll: Jev says so, or the DM already promised a check for this skill.
+func needsRoll(sd d.StepDetail, contracts []domain.DMContract) bool {
+	return sd.NeedsRoll.Yes || findCheck(contracts, func(s string) bool { return s == sd.Skill.Value }) != nil
+}
+
+// contractCheck returns the active contract check that governs this action.
+// DM promises win over Jev's difficulty. A promise about the chosen skill
+// comes first; otherwise one about any skill the action allows replaces it,
+// except for Utilize, which allows every skill and so would match promises
+// about something else entirely.
+func contractCheck(contracts []domain.DMContract, allowed []string, action, skill string) *domain.ProposedCheck {
+	if pc := findCheck(contracts, func(s string) bool { return s == skill }); pc != nil {
+		return pc
+	}
+	if action == d.ActUtilize {
+		return nil
+	}
+	return findCheck(contracts, func(s string) bool { return slices.Contains(allowed, s) })
+}
+
+func findCheck(contracts []domain.DMContract, match func(skill string) bool) *domain.ProposedCheck {
 	for _, c := range contracts {
 		if !c.Active {
 			continue
 		}
 		for i := range c.ProposedChecks {
-			if pc := &c.ProposedChecks[i]; pc.Skill != "" && slices.Contains(allowed, pc.Skill) {
+			if pc := &c.ProposedChecks[i]; pc.Skill != "" && match(pc.Skill) {
 				return pc
 			}
 		}
@@ -431,7 +453,7 @@ func freeCheckStep(sd d.StepDetail, scene *domain.Scene, contracts []domain.DMCo
 	}
 	st := &Step{Name: sd.Step, Action: sd.Action, Intent: intentFor(sd.Action, sd.Action, sd.Target.Value, scene)}
 
-	if InCombat(scene) && sd.NeedsRoll.Yes {
+	if InCombat(scene) && needsRoll(sd, contracts) {
 		if *mainUsed {
 			// The action is spent: only what's obvious.
 			st.Passive = true

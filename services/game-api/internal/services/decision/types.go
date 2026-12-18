@@ -81,6 +81,9 @@ type TurnStructure struct {
 	Talking   Flag `json:"talking"`
 	Looking   Flag `json:"looking"`
 	Recalling Flag `json:"recalling"`
+	// ClarifyQuestion is set when the decider itself wants to ask the player
+	// (the LLM classifier can; Jev signals doubt through confidence).
+	ClarifyQuestion string `json:"clarifyQuestion,omitempty"`
 }
 
 // StepDetail is the pass-2 answer for one step of the turn. Unasked fields
@@ -135,8 +138,8 @@ type Decider interface {
 }
 
 // InCombat reports whether the action economy applies: the scene is flagged
-// as combat, or a visible, living hostile is present (the same test the
-// combat service uses to run enemy turns).
+// as combat, or a visible, living hostile the player knows about is present.
+// An unnoticed one must not give itself away here.
 func InCombat(scene *domain.Scene) bool {
 	if scene == nil {
 		return false
@@ -145,7 +148,7 @@ func InCombat(scene *domain.Scene) bool {
 		return true
 	}
 	for _, e := range scene.Entities {
-		if e.Visible && e.Disposition == domain.DispositionHostile {
+		if e.Visible && e.KnownToPlayer && e.Disposition == domain.DispositionHostile {
 			return true
 		}
 	}

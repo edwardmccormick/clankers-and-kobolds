@@ -79,6 +79,9 @@ type doubt struct {
 
 // AfterPass1 checks the turn structure. Nil means proceed to pass 2.
 func (p Policy) AfterPass1(ts d.TurnStructure, scene *domain.Scene) *Clarification {
+	if ts.ClarifyQuestion != "" {
+		return &Clarification{Question: ts.ClarifyQuestion, Reasons: []string{"the classifier asked for clarification"}}
+	}
 	var doubts []doubt
 	main := ts.Main
 	inCombat := InCombat(scene)

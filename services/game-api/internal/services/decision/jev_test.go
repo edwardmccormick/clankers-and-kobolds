@@ -207,3 +207,28 @@ func TestRecordThenReplay(t *testing.T) {
 		t.Error("replay with mismatched questions should fail")
 	}
 }
+
+func TestJevClientGivesUpWithinBudget(t *testing.T) {
+	for name, h := range map[string]http.HandlerFunc{
+		"long retry-after": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", "3600")
+			w.WriteHeader(429)
+		},
+		"hang": func(_ http.ResponseWriter, r *http.Request) {
+			select {
+			case <-r.Context().Done():
+			case <-time.After(2 * time.Second):
+			}
+		},
+	} {
+		srv := httptest.NewServer(h)
+		c := NewJevClient("k", "", srv.URL, nil)
+		c.Budget = 300 * time.Millisecond
+		start := time.Now()
+		_, err := c.Ask(context.Background(), Request{State: "s", Questions: Pass1Questions()})
+		if err == nil || time.Since(start) > time.Second {
+			t.Errorf("%s: err %v after %v", name, err, time.Since(start))
+		}
+		srv.Close()
+	}
+}

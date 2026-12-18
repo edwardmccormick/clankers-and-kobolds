@@ -149,7 +149,7 @@ func rollable(step StepName, action string) bool {
 	return false
 }
 
-// TargetOptions builds the target list from the scene: visible living
+// TargetOptions builds the target list from the scene: noticed living
 // entities, objects, then exits, each ID-sorted; "none" and "unclear" last.
 func TargetOptions(scene *domain.Scene, k targetKinds) Options {
 	var out Options
@@ -160,7 +160,7 @@ func TargetOptions(scene *domain.Scene, k targetKinds) Options {
 		ents := append([]domain.Entity{}, scene.Entities...)
 		sort.Slice(ents, func(i, j int) bool { return ents[i].ID < ents[j].ID })
 		for _, e := range ents {
-			if !e.Visible || e.Disposition == domain.DispositionDead {
+			if !e.Visible || !e.KnownToPlayer || e.Disposition == domain.DispositionDead {
 				continue
 			}
 			out = append(out, Option{e.ID, fmt.Sprintf("%s (%s, %s)", e.Name, e.Kind, e.Disposition)})

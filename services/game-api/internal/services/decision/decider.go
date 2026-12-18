@@ -2,7 +2,6 @@ package decision
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -175,7 +174,7 @@ type FallbackDecider struct {
 
 func (f *FallbackDecider) Decide(ctx context.Context, in TurnInput, gate Gate) (*TurnDecision, []Exchange, error) {
 	d, ex, err := f.Primary.Decide(ctx, in, gate)
-	if err == nil || f.Secondary == nil || errors.Is(err, context.Canceled) {
+	if err == nil || f.Secondary == nil || ctx.Err() != nil {
 		return d, ex, err
 	}
 	log.Printf("decision: primary failed, using fallback: %v", err)
