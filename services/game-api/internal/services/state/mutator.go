@@ -183,8 +183,55 @@ func (m *Mutator) Apply(ctx context.Context, turnID string, scene *domain.Scene,
 				_ = m.EntityRepo.Update(ctx, ent)
 			}
 
+		case "condition_added", "condition_removed":
+			name, _ := change.NewValue.(string)
+			if name == "" {
+				break
+			}
+			add := change.Type == "condition_added"
+			if ent := findEntity(scene, change.TargetID); ent != nil {
+				before := conditionNames(ent.Conditions)
+				if next, changed := setCondition(ent.Conditions, name, add); changed {
+					ent.Conditions = next
+					event.Before = map[string]any{"conditions": before}
+					event.After = map[string]any{"conditions": conditionNames(next)}
+					_ = m.EntityRepo.Update(ctx, ent)
+				} else {
+					event.After = nil
+				}
+			} else if change.TargetID == character.ID || change.TargetID == "player" {
+				before := conditionNames(character.Conditions)
+				if next, changed := setCondition(character.Conditions, name, add); changed {
+					character.Conditions = next
+					event.EntityID = character.ID
+					event.Before = map[string]any{"conditions": before}
+					event.After = map[string]any{"conditions": conditionNames(next)}
+					_ = m.CharRepo.Update(ctx, character)
+				} else {
+					event.After = nil
+				}
+			} else {
+				event.After = nil
+			}
+
 		case "zone_created":
-			if name, ok := change.NewValue.(string); ok {
+			// NewValue is the zone name, or {"name": ..., "tags": [...]}
+			// from the decision-engine adjudicator.
+			var tags []string
+			if nv, ok := change.NewValue.(map[string]any); ok {
+				change.NewValue, _ = nv["name"].(string)
+				switch t := nv["tags"].(type) {
+				case []string:
+					tags = t
+				case []any:
+					for _, x := range t {
+						if s, ok := x.(string); ok {
+							tags = append(tags, s)
+						}
+					}
+				}
+			}
+			if name, ok := change.NewValue.(string); ok && name != "" {
 				zoneID := fmt.Sprintf("zone_dynamic_%d", time.Now().UnixMilli())
 				desc := change.Description
 				if desc == "" {
@@ -200,6 +247,7 @@ func (m *Mutator) Apply(ctx context.Context, turnID string, scene *domain.Scene,
 					Name:            name,
 					Description:     desc,
 					AdjacentZoneIDs: adjIDs,
+					Tags:            tags,
 				}
 				scene.Zones = append(scene.Zones, newZone)
 				event.After = map[string]any{"zoneId": zoneID, "name": name}
@@ -325,4 +373,29 @@ func toInt(v any) (int, bool) {
 		return n, err == nil
 	}
 	return 0, false
+}
+
+func conditionNames(cs []domain.Condition) []string {
+	names := make([]string, len(cs))
+	for i, c := range cs {
+		names[i] = c.Name
+	}
+	return names
+}
+
+// setCondition adds or removes a named condition, reporting whether anything
+// changed. Adding an existing condition is a no-op.
+func setCondition(cs []domain.Condition, name string, add bool) ([]domain.Condition, bool) {
+	for i, c := range cs {
+		if strings.EqualFold(c.Name, name) {
+			if add {
+				return cs, false
+			}
+			return append(append([]domain.Condition{}, cs[:i]...), cs[i+1:]...), true
+		}
+	}
+	if !add {
+		return cs, false
+	}
+	return append(append([]domain.Condition{}, cs...), domain.Condition{Name: name}), true
 }
